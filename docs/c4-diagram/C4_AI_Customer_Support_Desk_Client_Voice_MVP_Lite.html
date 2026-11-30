@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C4 — AI Customer Support Desk (Client-Only Text &amp; Voice MVP)</title>
+<style>
+:root{--bg:#f4f3ef;--canvas:#fbfbf9;--grid:#e4e2db;--text:#1d1d1b;--muted:#5d5c57;--edge:#3b3b38}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--canvas:#111113;--grid:#262629;--text:#ececea;--muted:#a3a29c;--edge:#d6d6d2}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 48px;background:var(--bg);color:var(--text);font-family:"Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:1180px;margin:0 auto}
+h1{font-size:24px;margin:0 0 12px}
+h2{font-size:18px;margin:36px 0 4px}
+p{margin:0 0 12px;color:var(--muted);font-size:14px}
+.lg{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;color:var(--muted)}
+.lg span{display:inline-flex;align-items:center;gap:7px}
+.lg i{width:14px;height:14px;border-radius:3px;border:1px solid}
+.cv{border:1px solid var(--grid);border-radius:10px;overflow-x:auto;background-color:var(--canvas);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:20px 20px}
+.cv svg{display:block;width:100%;min-width:960px;height:auto;margin:0 auto}
+.bx{fill:#5ea6ee;stroke:#3a82cf;stroke-width:1.2}
+.gx{fill:#6b5d6d;stroke:#4d414f;stroke-width:1.2}
+.cy{fill:#1c86b6;stroke:#52b6e2;stroke-width:1.2}
+.lg .bx{background:#5ea6ee;border-color:#3a82cf}
+.lg .cy{background:#1c86b6;border-color:#52b6e2}
+.lg .gx{background:#6b5d6d;border-color:#4d414f}
+text{text-anchor:middle}
+.t{font-size:14px;font-weight:700}
+.s{font-size:11px}
+.d{font-size:11.5px}
+.t-bx{fill:#0a1e33}.t-gx{fill:#f1ebf2}.t-cy{fill:#eef8fd}
+.edge{fill:none;stroke:var(--edge);stroke-width:1.2}
+.el{font-size:11px;fill:var(--text)}
+.bt{text-anchor:start;font-size:14px;font-weight:700;fill:var(--text)}
+.bs{text-anchor:start;font-size:11px;fill:var(--muted)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" style="fill:var(--edge)"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<h1>AI Customer Support Desk — C4 (Client-Only Text &amp; Voice MVP)</h1>
+<div class="lg">
+  <span><i class="bx"></i>Person / Internal System / Container / Component</span>
+  <span><i class="cy"></i>Database / Broker / Storage</span>
+  <span><i class="gx"></i>External System / AI</span>
+</div>
+
+<h2>C1: System Context</h2>
+<p>Client-only text &amp; voice MVP: no Agent Inbox, no Admin UI, no MinIO. Knowledge base is seeded locally via CLI.</p>
+<div class="cv"><svg id="c1" viewBox="0 0 1000 650" role="img" aria-label="C1 System Context diagram"></svg></div>
+
+<h2>C2: Container</h2>
+<p>Lite Client-Only MVP: Customer Widget, Nginx, single Backend API (agent, RAG, STT/TTS in-process), Postgres + pgvector and Media Storage. No Worker, no Redis.</p>
+<div class="cv"><svg id="c2" viewBox="0 0 1180 1080" role="img" aria-label="C2 Container diagram"></svg></div>
+
+<h2>C3: Component (Backend API)</h2>
+<p>Internal components of the single Backend API (Lite MVP): agent graph, read-only tools, RAG and voice run in-process. KB is seeded via CLI.</p>
+<div class="cv"><svg id="c3b" viewBox="0 0 1320 1140" role="img" aria-label="C3 Backend API component diagram"></svg></div>
+</main>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+function el(parent, tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+function wrap(g, str, cls, max) {
+  const probe = el(g, 'text', {class: cls});
+  const lines = [];
+  let cur = '';
+  for (const w of str.split(' ')) {
+    const next = cur ? cur + ' ' + w : w;
+    probe.textContent = next;
+    if (cur && probe.getComputedTextLength() > max) { lines.push(cur); cur = w; }
+    else cur = next;
+  }
+  lines.push(cur);
+  probe.remove();
+  return lines;
+}
+/* shape: person | box | cyl ; tone: bx | gx | cy */
+function node(layer, n) {
+  const [x, y, w, h] = n.r;
+  const g = el(layer, 'g', {class: 'node', 'data-r': n.r.join(',')});
+  let top = y, height = h;
+  if (n.shape === 'person') {
+    el(g, 'rect', {class: n.tone, x, y: y + 42, width: w, height: h - 42, rx: 22});
+    el(g, 'circle', {class: n.tone, cx: x + w / 2, cy: y + 24, r: 24});
+    top = y + 46; height = h - 46;
+  } else if (n.shape === 'cyl') {
+    el(g, 'path', {class: n.tone, d: `M${x} ${y+10}V${y+h-10}A${w/2} 10 0 0 0 ${x+w} ${y+h-10}V${y+10}`});
+    el(g, 'ellipse', {class: n.tone, cx: x + w / 2, cy: y + 10, rx: w / 2, ry: 10});
+    top = y + 18; height = h - 24;
+  } else {
+    el(g, 'rect', {class: n.tone, x, y, width: w, height: h, rx: 8});
+  }
+  const rows = [[n.title, 't', 18]];
+  wrap(g, n.type, 's', w - 20).forEach(l => rows.push([l, 's', 14]));
+  if (n.desc) wrap(g, n.desc, 'd', w - 24).forEach((l, i) => rows.push([l, 'd', i ? 14.5 : 19]));
+  let cy = top + (height - rows.reduce((a, r) => a + r[2], 0)) / 2;
+  for (const [str, cls, lh] of rows) {
+    cy += lh;
+    el(g, 'text', {class: `${cls} t-${n.tone}`, x: x + w / 2, y: cy - 4}, str);
+  }
+}
+function lab(layer, x, y, lines) {
+  const g = el(layer, 'g', {class: 'label'});
+  const bg = el(g, 'rect', {style: 'fill:var(--canvas)', rx: 3});
+  const t = el(g, 'text', {class: 'el'});
+  lines.forEach((s, i) => el(t, 'tspan', {x, y: y - (lines.length - 1) * 6.5 + i * 13 + 4}, s));
+  const b = t.getBBox();
+  Object.entries({x: b.x - 4, y: b.y - 2, width: b.width + 8, height: b.height + 4})
+    .forEach(([k, v]) => bg.setAttribute(k, v));
+}
+/* Layer order: boundary, edges, labels, nodes */
+function draw(id, spec) {
+  const svg = document.getElementById(id);
+  const [bl, edges, labels, nodes] = [0, 1, 2, 3].map(() => el(svg, 'g', {}));
+  if (spec.boundary) {
+    const {r: [x, y, w, h], title, sub} = spec.boundary;
+    el(bl, 'rect', {class: 'boundary', x, y, width: w, height: h, rx: 18, fill: 'none',
+      stroke: 'var(--muted)', 'stroke-dasharray': '6 4'});
+    el(bl, 'text', {class: 'bt', x: x + 16, y: y + 24}, title);
+    el(bl, 'text', {class: 'bs', x: x + 16, y: y + 40}, sub);
+  }
+  /* [path, arrow?] ; arrow=false is used for branches that join a shared trunk */
+  spec.edges.forEach(([d, arrow = true]) => {
+    const a = {class: 'edge', d};
+    if (arrow) a['marker-end'] = 'url(#a)';
+    el(edges, 'path', a);
+  });
+  spec.labels.forEach(([x, y, ...lines]) => lab(labels, x, y, lines));
+  spec.nodes.forEach(n => node(nodes, n));
+}
+const N = (shape, tone, r, title, type, desc) => ({shape, tone, r, title, type, desc});
+
+function render() {
+/* ---------- C1 ---------- */
+draw('c1', {
+  nodes: [
+    N('person','bx',[610,20,280,160],'Client','[Person]','Asks questions by text or voice note, listens to spoken replies (TTS), and checks order status.'),
+    N('box','gx',[80,260,260,130],'Host Application','[Software System, External]','Demo Shop: embeds widget, owns order data, issues signed Host JWT.'),
+    N('box','bx',[610,260,280,130],'AI Customer Support','[Software System]','Grounded text & voice-note chat with RAG citations, read-only order lookup, honest refusal / support contact and on-demand TTS.'),
+    N('box','gx',[610,500,280,120],'Custom AI API','[External AI]','Unified external AI API: LLM, embeddings, reranking, STT and TTS.')
+  ],
+  edges: [['M750 180V260'], ['M340 290H610'], ['M610 360H340'], ['M750 390V500']],
+  labels: [
+    [750,220,'Chats, sends voice notes,','plays TTS [HTTPS]'],
+    [475,290,'Embeds widget,','signed JWT [HTTPS]'],
+    [475,360,'Reads orders','(read-only) [REST]'],
+    [750,445,'LLM, embeddings, rerank,','STT, TTS [HTTPS/API]']
+  ]
+});
+
+/* ---------- C2 ---------- */
+draw('c2', {
+  boundary: {r:[260,200,910,670], title:'AI Customer Support', sub:'[Software System]'},
+  nodes: [
+    N('person','bx',[410,10,240,150],'Client','[Person]','Asks questions by text or voice note.'),
+    N('box','gx',[10,265,220,130],'Host Application','[Software System, External]','Demo Shop: embeds widget, issues signed Host JWT, read-only Orders REST API.'),
+    N('box','bx',[400,260,260,150],'Customer Widget','[Container: React, TypeScript, loader.js]','Embedded in Host Application via iframe + postMessage; text chat, voice-note recording (MediaRecorder) & TTS audio playback.'),
+    N('box','bx',[890,260,260,150],'Reverse Proxy','[Container: Nginx]','Serves /widget/* static SPA, proxies /api/* (REST, SSE, audio upload/stream).'),
+    N('box','bx',[890,470,260,170],'Backend API','[Container: Python, FastAPI]','Host JWT auth, REST messages/voice/TTS, SSE, media streaming; in-process LangGraph agent, read-only tools, RAG, STT/TTS.'),
+    N('cyl','cy',[890,720,260,135],'PostgreSQL + pgvector','[Container]','Conversations, messages, event_log, LangGraph checkpoints, FTS & vectors.'),
+    N('cyl','cy',[400,650,260,110],'Media Storage','[Docker Volume]','Uploaded voice notes (.webm) and cached TTS audio (.mp3).'),
+    N('box','gx',[400,950,260,110],'Custom AI API','[External AI]','LLM, embeddings, reranking, STT, TTS.')
+  ],
+  edges: [
+    ['M530 160V260'], ['M230 330H400'], ['M890 305H660'], ['M660 360H890'], ['M1020 410V470'],
+    ['M1020 640V720'], ['M890 520H120V395'], ['M890 580H775V705H660'], ['M890 620H850V1005H660']
+  ],
+  labels: [
+    [530,236,'Uses chat widget [HTTPS]'],
+    [328,330,'Embeds widget,','signed JWT [HTTPS]'],
+    [775,305,'Serves SPA assets','[HTTPS]'],
+    [775,360,'REST + fetch-SSE','[HTTPS]'],
+    [1020,440,'Proxies /api/*','REST + SSE [HTTP]'],
+    [1020,680,'Reads and writes [SQL]'],
+    [575,520,'Reads orders (read-only)','[HTTPS/REST]'],
+    [775,642,'Uploads & streams','audio [FS]'],
+    [850,900,'LLM, embeddings,','rerank, STT, TTS','[HTTPS/API]']
+  ]
+});
+
+/* ---------- C3: Backend API ---------- */
+draw('c3b', {
+  boundary: {r:[200,170,880,780], title:'Backend API', sub:'[Container: Python, FastAPI]'},
+  nodes: [
+    N('box','bx',[440,20,260,95],'Reverse Proxy','[Container: Nginx]','Proxies /api/* (REST, SSE, audio).'),
+    N('box','bx',[430,215,280,115],'Auth (Host JWT)','[Component]','Verifies WIDGET_JWT_SECRET for /api/client/*, extracts customer_id, fetch-SSE Bearer auth.'),
+    N('box','bx',[400,405,340,120],'API Routes','[Component]','Messages (UUID idempotency), history, SSE with Last-Event-ID replay, voice-note upload, TTS requests, audio streaming.'),
+    N('box','bx',[400,590,340,120],'Agent Service','[Component: LangGraph]','Runs each turn as an async task: triage, RAG + read-only tool loop, honest refusal / support contact, checkpoints.'),
+    N('box','bx',[810,470,230,150],'Voice Pipeline','[Component]','STT for voice notes, on-demand TTS; reads/writes audio in Media Storage.'),
+    N('box','bx',[250,790,220,110],'Retrieval','[Component]','FTS + vector search with filters (category, product_line), reranking.'),
+    N('box','bx',[520,790,190,125],'Tool Layer','[Component]','Read-only Host REST tools, strict Pydantic validation (customer_id from JWT).'),
+    N('box','bx',[780,790,200,110],'Provider Adapters','[Component]','LLM, embeddings, reranker, STT and TTS behind one mockable interface.'),
+    N('cyl','cy',[10,400,170,330],'PostgreSQL + pgvector','[Container]','Conversations, messages, event_log, checkpoints, FTS & vectors.'),
+    N('cyl','cy',[1140,490,160,130],'Media Storage','[Docker Volume]','Voice notes (.webm), TTS audio (.mp3).'),
+    N('box','gx',[520,1010,190,100],'Host Application','[Software System, External]','Demo Shop: read-only Orders REST API.'),
+    N('box','gx',[790,1010,260,100],'Custom AI API','[External AI]','LLM, embeddings, rerank, STT, TTS.')
+  ],
+  edges: [
+    ['M570 115V215'], ['M570 330V405'], ['M570 525V590'],
+    ['M400 465H180'], ['M400 650H180'], ['M250 845H95V730'],
+    ['M740 490H810'], ['M810 600H740'],
+    ['M450 710V790'], ['M600 710V790'], ['M725 710V750H850V790'],
+    ['M930 620V790'], ['M1040 545H1140'], ['M740 435H1220V490'],
+    ['M615 915V1010'], ['M880 900V1010']
+  ],
+  labels: [
+    [570,165,'REST + SSE + audio [HTTP]'],
+    [570,368,'Verified customer_id'],
+    [570,557,'Runs agent turn'],
+    [290,465,'Messages, event_log','[SQL]'],
+    [290,650,'Checkpoints','[SQL]'],
+    [172,845,'FTS + vectors','[SQL]'],
+    [775,490,'STT / TTS'],
+    [775,600,'Transcript'],
+    [450,750,'RAG search'],
+    [600,750,'Validated','read-only calls'],
+    [790,750,'LLM, embeddings,','rerank'],
+    [930,705,'STT / TTS','calls'],
+    [1090,545,'Reads voice /','writes TTS [FS]'],
+    [980,435,'Streams audio [FS]'],
+    [615,962,'Reads orders','(read-only)','[HTTPS/REST]'],
+    [880,955,'LLM, embeddings, rerank,','STT, TTS [HTTPS/API]']
+  ]
+});
+}
+render();
+</script>
+</body>
+</html>

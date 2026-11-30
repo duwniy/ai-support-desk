@@ -1,0 +1,23 @@
+flowchart TD
+    START(["START"]) --> TRIAGE["triage (classify intent, filters, order_id)"]
+    TRIAGE -->|"policy_qa | order_lookup | combined"| GATHER["gather_context (parallel)"]
+    TRIAGE -->|"unsupported_mutation | prompt_injection | out_of_scope"| RESPOND["respond"]
+
+    subgraph GATHER_DETAIL["Parallel Context Gathering"]
+        RAG["Hybrid RAG (pgvector HNSW + FTS -> RRF -> Rerank)"]
+        TOOLS["Read-Only Order Tool (customer_id from RunnableConfig)"]
+    end
+
+    GATHER -.-> GATHER_DETAIL
+    GATHER --> RESPOND
+
+    RESPOND -->|"grounded context"| ANSWERED["Stream Tokens + Emit Citations + message_done"]
+    RESPOND -->|"refusal or empty context"| REFUSAL["Honest Refusal + Support Contacts"]
+
+    ANSWERED --> END_NODE(["END"])
+    REFUSAL --> END_NODE
+
+    CHECKPOINT[("PostgreSQL AsyncPostgresSaver")]
+    TRIAGE -.-> CHECKPOINT
+    GATHER -.-> CHECKPOINT
+    RESPOND -.-> CHECKPOINT

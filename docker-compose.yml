@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-support}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-support}
+      POSTGRES_DB: ${POSTGRES_DB:-support_desk}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support -d support_desk"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://support:support@postgres:5432/support_desk}
+      SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-postgresql://support:support@postgres:5432/support_desk}
+      WIDGET_JWT_SECRET: ${WIDGET_JWT_SECRET:-dev-widget-jwt-secret-change-in-prod-32chars}
+      WIDGET_JWT_TTL_SECONDS: ${WIDGET_JWT_TTL_SECONDS:-3600}
+      HOST_SERVICE_KEY: ${HOST_SERVICE_KEY:-dev-host-service-key-change-in-prod}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://localhost:80}
+      MEDIA_ROOT: ${MEDIA_ROOT:-/data/media}
+      SUPPORT_CONTACT_EMAIL: ${SUPPORT_CONTACT_EMAIL:-support@demoshop.example}
+      SUPPORT_CONTACT_PHONE: ${SUPPORT_CONTACT_PHONE:-+1-800-555-0199}
+      AI_PROVIDER_MODE: ${AI_PROVIDER_MODE:-mock}
+      CUSTOM_AI_BASE_URL: ${CUSTOM_AI_BASE_URL:-https://api.example.com/v1}
+      CUSTOM_AI_API_KEY: ${CUSTOM_AI_API_KEY:-sk-placeholder}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-1536}
+      RERANK_MODEL: ${RERANK_MODEL:-bge-reranker-v2-m3}
+      STT_MODEL: ${STT_MODEL:-whisper-1}
+      TTS_MODEL: ${TTS_MODEL:-tts-1}
+      TTS_VOICE: ${TTS_VOICE:-alloy}
+      HOST_ORDERS_API_URL: ${HOST_ORDERS_API_URL:-http://backend:8000}
+    ports:
+      - "8000:8000"
+    volumes:
+      - media_data:/data/media
+      - ./knowledge_base:/app/knowledge_base:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  pg_data:
+  media_data:

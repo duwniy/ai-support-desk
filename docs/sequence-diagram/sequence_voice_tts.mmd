@@ -1,0 +1,87 @@
+%%{init: {'theme': 'neutral'}}%%
+
+sequenceDiagram
+    autonumber
+
+    actor Client
+    participant Widget as Customer Widget
+    participant Nginx as Reverse Proxy
+    participant API as Backend API
+    participant Voice as Voice Pipeline
+    participant AI as Custom AI API
+    participant FS as Media Storage
+    participant DB as PostgreSQL
+    participant Agent as Agent Service
+
+    Note over Client,Widget: Voice note recording
+
+    Client->>Widget: Hold microphone button
+    Widget->>Widget: Start MediaRecorder
+    Note right of Widget: Record audio as .webm
+
+    Client->>Widget: Release microphone button
+    Widget->>Widget: Finalize audio recording
+
+    Widget->>Nginx: POST /api/client/voice
+    Note right of Widget: multipart/form-data
+    Note right of Widget: .webm and client_message_id
+    Nginx->>API: Forward voice upload
+
+    API->>API: Verify JWT and customer_id
+    API->>Voice: Process uploaded audio
+    Voice->>FS: Write .webm voice note
+    FS-->>Voice: Return stored audio path
+
+    Voice->>AI: Send audio for STT
+    AI-->>Voice: Return transcript
+    Voice-->>API: Return transcript and path
+
+    API->>DB: Save voice message
+    Note right of DB: input_mode=voice
+    Note right of DB: transcript and voice_audio_path
+
+    API->>Agent: asyncio.create_task
+    API-->>Nginx: Return 202 Accepted
+    Nginx-->>Widget: Confirm upload accepted
+
+    Note over Agent,Widget: Response delivered through chat SSE
+
+    Note over Client,FS: On-demand TTS playback
+
+    Client->>Widget: Click Listen button
+    Widget->>Nginx: POST message TTS endpoint
+    Note right of Widget: /api/client/messages/{id}/tts
+    Nginx->>API: Forward TTS request
+
+    API->>API: Verify JWT and message access
+    API->>Voice: Request speech generation
+    Voice->>FS: Check cached MP3 file
+
+    alt Cache miss - first request
+        FS-->>Voice: Cached file not found
+        Voice->>AI: Request TTS generation
+        Note right of Voice: Assistant message text
+        AI-->>Voice: Return generated MP3
+        Voice->>FS: Save /tts/{message_id}.mp3
+        Voice->>DB: Update tts_audio_path
+        DB-->>Voice: Confirm metadata update
+    else Cache hit - subsequent request
+        FS-->>Voice: Return existing MP3
+        Note right of Voice: Skip AI generation
+    end
+
+    Voice-->>API: Return audio path
+    API-->>Nginx: Return audio_url
+    Nginx-->>Widget: Deliver audio URL
+
+    Note over Widget,Client: Audio playback
+
+    Widget->>Nginx: GET TTS media endpoint
+    Note right of Widget: HTTP Range support
+    Nginx->>API: Forward media request
+    API->>API: Verify JWT and media access
+    API->>FS: Read cached MP3
+    FS-->>API: Return audio bytes
+    API-->>Nginx: Stream audio response
+    Nginx-->>Widget: Deliver audio stream
+    Widget->>Client: Play assistant audio

@@ -1,0 +1,69 @@
+%%{init: {'theme': 'neutral'}}%%
+
+sequenceDiagram
+    autonumber
+
+    actor Client
+    participant Host as Host Application
+    participant Widget as Customer Widget
+    participant Nginx as Reverse Proxy
+    participant API as Backend API
+    participant DB as PostgreSQL
+    participant Agent as Agent Service
+
+    Note over Client,Widget: Widget initialization
+
+    Client->>Host: Open shop page
+    Host->>Widget: Mount iframe
+    Host-->>Widget: postMessage signed JWT
+    Note right of Widget: Validate message origin
+
+    Widget->>Nginx: GET /api/client/history
+    Nginx->>API: Forward history request
+    API->>API: Verify WIDGET_JWT_SECRET
+    API->>DB: Load conversation history
+    DB-->>API: Return history
+    API-->>Widget: Deliver history
+
+    Widget->>Nginx: GET /api/client/stream
+    Note right of Widget: fetch-SSE with Bearer JWT
+    Nginx->>API: Open persistent SSE
+    Note over Nginx,API: proxy_buffering off
+
+    Note over Client,API: Message submission
+
+    Client->>Widget: Submit support question
+    Widget->>Nginx: POST /api/client/messages
+    Note right of Widget: UUID client_message_id
+    Nginx->>API: Forward message request
+
+    API->>API: Validate JWT and UUID
+    API->>DB: Check UUID idempotency
+
+    alt Duplicate message
+        DB-->>API: Return existing message
+        API-->>Widget: Return existing result
+    else New message
+        API->>DB: Insert message and status event
+        API->>Agent: asyncio.create_task
+        API-->>Widget: 202 Accepted
+    end
+
+    Note over Agent,Widget: Live response streaming
+
+    Agent->>DB: Persist token event
+    Agent->>API: Publish in-memory event
+    API-->>Nginx: Push SSE token
+    Nginx-->>Widget: Deliver streamed token
+    Widget-->>Client: Render assistant response
+
+    opt Network interruption
+        Widget->>Nginx: Reconnect SSE stream
+        Note right of Widget: Last-Event-ID header
+        Nginx->>API: Forward reconnect
+        API->>DB: Query event_log after ID
+        DB-->>API: Return missed events
+        API-->>Nginx: Replay missed events
+        Nginx-->>Widget: Deliver replayed events
+        API-->>Widget: Resume live stream
+    end

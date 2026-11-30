@@ -1,0 +1,55 @@
+%%{init: {'theme': 'neutral'}}%%
+
+sequenceDiagram
+    autonumber
+
+    actor Admin as Developer / Admin
+    participant CLI as KB Seeder CLI
+    participant RAG as Retrieval & Tool Layer
+    participant AI as Custom AI API
+    participant DB as PostgreSQL + pgvector
+
+    Note over Admin,CLI: Local knowledge base seeding
+
+    Admin->>CLI: docker compose exec
+    Note right of Admin: python -m app.cli.seed_kb
+    CLI->>CLI: Scan ./knowledge_base/
+    Note right of CLI: .md .txt .pdf .docx
+
+    loop Each discovered document
+        CLI->>CLI: Parse document content
+        CLI->>CLI: Extract frontmatter
+        Note right of CLI: title, category, product_line
+        CLI->>CLI: Calculate SHA-256 hash
+
+        CLI->>DB: Find document by slug
+        Note right of DB: Query kb_documents
+        DB-->>CLI: Return existing hash
+
+        alt Hash unchanged
+            CLI->>CLI: Skip document
+            Note right of CLI: Zero embedding API calls
+        else New or updated document
+            CLI->>RAG: Split text into chunks
+            Note right of RAG: Overlap and preserve headings
+            RAG-->>CLI: Return prepared chunks
+
+            CLI->>AI: Generate batch embeddings
+            AI-->>CLI: Return embedding vectors
+
+            CLI->>DB: BEGIN transaction
+            CLI->>DB: Upsert kb_documents
+            CLI->>DB: Delete stale kb_chunks
+            CLI->>DB: Batch insert new kb_chunks
+            Note right of DB: Populate search_tsv and embedding
+            CLI->>DB: COMMIT transaction
+            DB-->>CLI: Confirm transaction committed
+        end
+    end
+
+    Note over Admin,CLI: Seeding summary
+
+    CLI->>CLI: Calculate ingestion statistics
+    Note right of CLI: inserted, updated, skipped
+    CLI-->>Admin: Print summary
+    CLI-->>Admin: Exit successfully

@@ -1,0 +1,65 @@
+%%{init: {'theme': 'neutral'}}%%
+
+sequenceDiagram
+    autonumber
+
+    participant Agent as Agent Service (LangGraph)
+    participant RAG as Retrieval & Tool Layer
+    participant DB as PostgreSQL + pgvector
+    participant AI as Custom AI API
+    participant Host as Host Application (Demo Shop)
+
+    Note over Agent,RAG: Agent turn execution
+
+    Agent->>Agent: Execute triage
+    Agent->>RAG: Request policies and orders
+
+    Note over RAG,AI: Hybrid RAG retrieval
+
+    RAG->>AI: Generate query embedding
+    AI-->>RAG: Return query vector
+
+    par Vector similarity search
+        RAG->>DB: Execute pgvector query
+        DB-->>RAG: Return vector candidates
+    and Full text search
+        RAG->>DB: Execute FTS query
+        DB-->>RAG: Return keyword candidates
+    end
+
+    RAG->>RAG: Merge candidates using RRF
+    RAG->>AI: Rerank merged candidates
+
+    alt Reranker available
+        AI-->>RAG: Return ranked results
+    else Reranker timeout
+        Note over RAG: Fallback to RRF top-K
+    end
+
+    Note over Agent,Host: Read-only order lookup
+
+    Agent->>RAG: Invoke order lookup tool
+    Note right of RAG: Validate Pydantic schema
+    Note right of RAG: customer_id strictly from JWT
+    RAG->>Host: GET /api/host/orders
+    Note right of RAG: Authenticate using service key
+    Host-->>RAG: Return authorized order facts
+
+    RAG-->>Agent: Return retrieved context
+
+    Note over Agent,AI: Grounded answer generation
+
+    Agent->>AI: Send grounded prompt
+    Note right of Agent: Policy chunks and order facts
+
+    alt Grounded policy or order answer
+        AI-->>Agent: Stream grounded answer
+        Agent->>Agent: Attach policy citations
+        Agent->>Agent: Complete assistant message
+    else Out-of-policy or restricted mutation
+        AI-->>Agent: Identify unsupported request
+        Agent->>Agent: Prepare honest refusal
+        Note right of Agent: No fabricated rules or refunds
+        Note right of Agent: Include SUPPORT_CONTACT_EMAIL
+        Agent->>Agent: Set honest_refusal outcome
+    end
