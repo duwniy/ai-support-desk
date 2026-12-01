@@ -4,66 +4,72 @@ sequenceDiagram
     autonumber
 
     actor Client
-    participant Host as Host Application
-    participant Widget as Customer Widget
-    participant Nginx as Reverse Proxy
-    participant API as Backend API
+    participant Host as Host Portal (/shop | /bank | /clinic)
+    participant Widget as Chatix Widget (loader.js + React)
+    participant Nginx as Reverse Proxy (Nginx)
+    participant API as Backend API (FastAPI)
     participant DB as PostgreSQL
-    participant Agent as Agent Service
+    participant Agent as Agent Service (LangGraph)
 
-    Note over Client,Widget: Widget initialization
+    Note over Client,API: Multi-route portal & dynamic tenant theming
 
-    Client->>Host: Open shop page
-    Host->>Widget: Mount iframe
-    Host-->>Widget: postMessage signed JWT
-    Note right of Widget: Validate message origin
+    Client->>Host: Open /shop, /bank, or /clinic
+    Host->>Widget: Mount loader.js + iframe (?tenant=slug)
+    Widget->>Nginx: GET /api/client/tenant-config?tenant=slug
+    Nginx->>API: Forward public tenant-config request
+    API-->>Widget: Return {slug, name, brand_color}
 
-    Widget->>Nginx: GET /api/client/history
+    Client->>Host: Sign in as tenant demo customer
+    Host->>API: POST /api/host/token {customer_id, tenant_slug}
+    API-->>Host: Return signed per-tenant Widget JWT
+    Host-->>Widget: postMessage HOST_AUTH_TOKEN {token, customer, tenantSlug}
+    Note right of Widget: Validate event.origin
+
+    Widget->>Nginx: GET /api/client/history (Bearer JWT)
     Nginx->>API: Forward history request
-    API->>API: Verify WIDGET_JWT_SECRET
-    API->>DB: Load conversation history
-    DB-->>API: Return history
-    API-->>Widget: Deliver history
+    API->>API: Verify tenant widget_jwt_secret -> (tenant_id, customer_id)
+    API->>DB: Upsert conversation (tenant_id, customer_id) + fetch latest 100 msgs
+    DB-->>API: Return messages (reversed oldest -> newest)
+    API-->>Widget: 200 OK {conversation_id, messages}
 
-    Widget->>Nginx: GET /api/client/stream
-    Note right of Widget: fetch-SSE with Bearer JWT
-    Nginx->>API: Open persistent SSE
-    Note over Nginx,API: proxy_buffering off
+    Widget->>Nginx: GET /api/client/stream?_t=ts (fetch-SSE + Bearer JWT)
+    Nginx->>API: Open unbuffered SSE (proxy_buffering off)
+    API-->>Widget: Immediate ": connected" flush + live event stream
 
-    Note over Client,API: Message submission
+    Note over Client,API: Idempotent message delivery & retry
 
-    Client->>Widget: Submit support question
-    Widget->>Nginx: POST /api/client/messages
-    Note right of Widget: UUID client_message_id
+    Client->>Widget: Submit text question
+    Widget->>Widget: Generate UUID client_message_id (deliveryStatus="sending")
+    Widget->>Nginx: POST /api/client/messages {client_message_id, text}
     Nginx->>API: Forward message request
 
-    API->>API: Validate JWT and UUID
-    API->>DB: Check UUID idempotency
+    API->>API: Verify per-tenant JWT & UUID
+    API->>DB: Check messages.client_message_id uniqueness
 
-    alt Duplicate message
-        DB-->>API: Return existing message
-        API-->>Widget: Return existing result
+    alt Duplicate client_message_id (Retry after network drop)
+        DB-->>API: Existing message found
+        API-->>Widget: 200 OK {deduplicated: true} (deliveryStatus="sent")
     else New message
-        API->>DB: Insert message and status event
-        API->>Agent: asyncio.create_task
-        API-->>Widget: 202 Accepted
+        API->>DB: Insert user message
+        alt conversation.control_mode == "ai"
+            API->>DB: Insert status event ("Thinking...") in event_log
+            API->>Agent: asyncio.create_task(run_agent_turn_safe)
+        end
+        API-->>Widget: 202 Accepted (deliveryStatus="sent")
     end
 
-    Note over Agent,Widget: Live response streaming
+    Note over Agent,Widget: Live SSE streaming & Last-Event-ID replay
 
-    Agent->>DB: Persist token event
-    Agent->>API: Publish in-memory event
-    API-->>Nginx: Push SSE token
-    Nginx-->>Widget: Deliver streamed token
-    Widget-->>Client: Render assistant response
+    Agent->>DB: Persist token / citations / message_done in event_log
+    Agent->>API: Publish event to in-process SSEBroadcaster
+    API-->>Nginx: Push SSE frame (id: event_log.id)
+    Nginx-->>Widget: Stream SSE frame
+    Widget-->>Client: Render streamed Markdown & citation pills
 
-    opt Network interruption
-        Widget->>Nginx: Reconnect SSE stream
-        Note right of Widget: Last-Event-ID header
-        Nginx->>API: Forward reconnect
-        API->>DB: Query event_log after ID
-        DB-->>API: Return missed events
-        API-->>Nginx: Replay missed events
-        Nginx-->>Widget: Deliver replayed events
-        API-->>Widget: Resume live stream
+    opt Network drop & automatic reconnect
+        Widget->>Nginx: Reconnect GET /api/client/stream (Last-Event-ID)
+        Nginx->>API: Forward reconnect with Last-Event-ID
+        API->>DB: SELECT event_log WHERE conversation_id = :cid AND id > :last_id
+        DB-->>API: Missed SSE frames
+        API-->>Widget: Replay missed events + resume live queue
     end

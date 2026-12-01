@@ -2,11 +2,34 @@
 
 erDiagram
 
+    tenants {
+        uuid id PK
+        varchar slug UK "Unique: shop | bank | clinic"
+        varchar name "Demo Shop | Demo Bank | Demo Clinic"
+        varchar brand_color "Hex theme (#6347F5 | #0F766E | #2563EB)"
+        text system_prompt "Tailored tenant AI instructions"
+        varchar widget_jwt_secret "Isolated HS256 secret per tenant"
+        varchar host_api_base_url "Nullable Host REST base URL"
+        timestamptz created_at
+    }
+
+    staff_users {
+        uuid id PK
+        uuid tenant_id FK "Indexed FK -> tenants.id"
+        varchar email UK "admin@*.uz | operator@*.uz"
+        varchar password_hash "PBKDF2-HMAC-SHA256 hash"
+        varchar role "admin | operator"
+        timestamptz created_at
+    }
+
     conversations {
         uuid id PK
-        varchar customer_id UK "From verified Host JWT; isolated per customer"
+        uuid tenant_id FK "Composite UNIQUE (tenant_id, customer_id)"
+        varchar customer_id "Composite UNIQUE (tenant_id, customer_id)"
         varchar customer_name "Nullable display name from Host JWT"
         varchar status "active | closed"
+        varchar control_mode "ai | human_requested | human"
+        uuid assigned_operator_id FK "Nullable FK -> staff_users.id"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -14,13 +37,13 @@ erDiagram
     messages {
         uuid id PK
         uuid conversation_id FK
-        uuid client_message_id UK "Widget-generated idempotency key"
+        uuid client_message_id UK "Widget UUID idempotency key"
         varchar role "user | assistant"
         varchar input_mode "text | voice"
         text content "Message text or STT transcript"
-        varchar voice_audio_path "Nullable Docker Volume path /voice/*.webm"
-        varchar tts_audio_path "Nullable cached TTS path /tts/*.mp3"
-        jsonb citations "Array of doc_slug, title, section, score"
+        varchar voice_audio_path "Nullable /data/media/voice/*.webm"
+        varchar tts_audio_path "Nullable cached /data/media/tts/*.mp3"
+        jsonb citations "Array of doc_slug, title, section, snippet, score"
         varchar outcome "answered | honest_refusal | error"
         timestamptz created_at
     }
@@ -36,22 +59,24 @@ erDiagram
 
     kb_documents {
         uuid id PK
-        varchar slug UK "Deterministic file identifier"
-        varchar title "Human-readable policy title"
-        varchar category "Metadata filter: shipping, returns, warranty, billing, troubleshooting"
-        varchar product_line "Metadata filter: general, electronics, subscriptions"
-        varchar content_hash "SHA-256 hash for CLI re-indexing"
+        uuid tenant_id FK "Composite UNIQUE (tenant_id, slug)"
+        varchar slug "Composite UNIQUE (tenant_id, slug)"
+        varchar title "Human-readable document title"
+        varchar category "Indexed metadata filter"
+        varchar product_line "Indexed metadata filter"
+        varchar content_hash "SHA-256 hash for idempotent re-indexing"
         timestamptz updated_at
     }
 
     kb_chunks {
         uuid id PK
-        uuid document_id FK
-        int chunk_index "Sequential document position"
-        text content "Chunk text with section header context"
+        uuid tenant_id FK "Indexed (ix_kb_chunks_tenant_id)"
+        uuid document_id FK "FK -> kb_documents.id"
+        int chunk_index "Sequential chunk position"
+        text content "Chunk text with [Title - Section] header"
         tsvector search_tsv "GIN-indexed full-text search"
-        vector embedding "HNSW-indexed pgvector embedding"
-        jsonb metadata "Inherited category, product_line, section_heading"
+        vector embedding "HNSW-indexed pgvector (EMBEDDING_DIM)"
+        jsonb metadata "doc_slug, title, section, category, product_line"
     }
 
     langgraph_checkpoints {
@@ -59,10 +84,15 @@ erDiagram
         varchar checkpoint_ns PK
         varchar checkpoint_id PK
         varchar parent_checkpoint_id
-        jsonb checkpoint "Serialized graph state and tool-loop history"
+        jsonb checkpoint "Serialized LangGraph state"
         jsonb metadata
     }
 
+    tenants ||--o{ staff_users : "employs"
+    tenants ||--o{ conversations : "owns"
+    tenants ||--o{ kb_documents : "isolates"
+    tenants ||--o{ kb_chunks : "scopes"
+    staff_users |o--o{ conversations : "assigned_to"
     conversations ||--o{ messages : "has"
     conversations ||--o{ event_log : "emits"
     messages ||--o{ event_log : "streams_via"

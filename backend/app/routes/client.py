@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import aiofiles
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters import get_ai_provider
 from app.adapters.base import AIProvider
 from app.agent.graph import run_agent_turn_safe
-from app.auth import CustomerContext, get_current_customer
+from app.auth import CustomerContext, get_current_customer, resolve_tenant_auth_info
 from app.config import settings
 from app.db import AsyncSessionLocal, get_db
 from app.models import Conversation, Message
@@ -45,12 +45,14 @@ async def _get_or_create_conversation(session: AsyncSession, customer: CustomerC
         pg_insert(Conversation)
         .values(
             id=uuid.uuid4(),
+            tenant_id=customer.tenant_id,
             customer_id=customer.customer_id,
             customer_name=customer.customer_name,
             status="active",
+            control_mode="ai",
         )
         .on_conflict_do_update(
-            index_elements=[Conversation.customer_id],
+            index_elements=[Conversation.tenant_id, Conversation.customer_id],
             set_={"updated_at": func.now()},
         )
         .returning(Conversation.id)
@@ -58,6 +60,22 @@ async def _get_or_create_conversation(session: AsyncSession, customer: CustomerC
     conv_id = (await session.execute(stmt)).scalar_one()
     await session.commit()
     return (await session.execute(select(Conversation).where(Conversation.id == conv_id))).scalar_one()
+
+
+@router.get("/tenant-config")
+async def get_tenant_config(
+    tenant: str = Query(default="shop", min_length=1),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Public endpoint returning {slug, name, brand_color} for widget theming."""
+    info = await resolve_tenant_auth_info(tenant, session=session)
+    if info is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown tenant '{tenant}'")
+    return {
+        "slug": info.slug,
+        "name": info.name,
+        "brand_color": info.brand_color,
+    }
 
 
 def _serialize_message(msg: Message) -> dict[str, Any]:
@@ -180,7 +198,7 @@ async def post_message(
     )
 
     graph = getattr(request.app.state, "support_graph", None)
-    if graph is not None:
+    if graph is not None and getattr(conv, "control_mode", "ai") == "ai":
         asyncio.create_task(
             run_agent_turn_safe(
                 conversation_id=conv.id,
@@ -188,6 +206,8 @@ async def post_message(
                 assistant_message_id=assistant_msg_id,
                 user_text=clean_text,
                 graph=graph,
+                tenant_id=customer.tenant_id,
+                tenant_slug=customer.tenant_slug,
             )
         )
 
@@ -335,7 +355,7 @@ async def post_voice(
     )
 
     graph = getattr(request.app.state, "support_graph", None)
-    if graph is not None:
+    if graph is not None and getattr(conv, "control_mode", "ai") == "ai":
         asyncio.create_task(
             run_agent_turn_safe(
                 conversation_id=conv.id,
@@ -343,6 +363,8 @@ async def post_voice(
                 assistant_message_id=assistant_msg_id,
                 user_text=transcript,
                 graph=graph,
+                tenant_id=customer.tenant_id,
+                tenant_slug=customer.tenant_slug,
             )
         )
 
@@ -371,6 +393,7 @@ async def synthesize_message_tts(
         .join(Conversation, Message.conversation_id == Conversation.id)
         .where(
             Message.id == message_id,
+            Conversation.tenant_id == customer.tenant_id,
             Conversation.customer_id == customer.customer_id,
             Message.role == "assistant",
         )
@@ -402,6 +425,7 @@ async def get_media_file(
         select(Message.id)
         .join(Conversation, Message.conversation_id == Conversation.id)
         .where(
+            Conversation.tenant_id == customer.tenant_id,
             Conversation.customer_id == customer.customer_id,
             or_(
                 Message.voice_audio_path == rel_path,

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from typing import Any
+import uuid
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import AIProvider
 from app.models import KBChunk, KBDocument
+from app.tenants import SHOP_TENANT_ID
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,8 @@ class HybridRetriever:
         query: str,
         filters: dict[str, str] | None = None,
         top_k: int = 4,
+        *,
+        tenant_id: uuid.UUID = SHOP_TENANT_ID,
     ) -> list[RetrievedChunk]:
         if not query.strip():
             return []
@@ -59,7 +63,10 @@ class HybridRetriever:
         category = filters.get("category")
         product_line = filters.get("product_line")
 
-        base_conditions: list[Any] = []
+        base_conditions: list[Any] = [
+            KBChunk.tenant_id == tenant_id,
+            KBDocument.tenant_id == tenant_id,
+        ]
         if category:
             base_conditions.append(KBDocument.category == category)
         if product_line:

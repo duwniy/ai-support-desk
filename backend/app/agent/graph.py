@@ -16,21 +16,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters import get_ai_provider
 from app.adapters.base import AIProvider
 from app.agent.schemas import AgentState, TriageResult
+from app.auth import resolve_tenant_auth_info
 from app.config import settings
 from app.db import AsyncSessionLocal
 from app.models import EventLog, Message
 from app.rag.retriever import HybridRetriever
 from app.sse import SSEBroadcaster, SSEEvent, sse_broadcaster
-from app.tools.orders import lookup_orders_from_config
+from app.tenants import SHOP_TENANT_ID
+from app.tools.domain import lookup_domain_data_from_config
 
 logger = logging.getLogger(__name__)
 
 conversation_locks: dict[uuid.UUID, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 TRIAGE_SYSTEM_PROMPT = (
-    "You are a customer support triage router. Classify the user's message into one intent: "
+    "You are a multi-tenant customer support triage router. Classify the user's message into one intent: "
     "'greeting' (greetings, small talk, 'who are you', 'what can you do', etc. in any language such as EN, RU, UZ), "
-    "'policy_qa', 'order_lookup', 'combined', 'unsupported_mutation', 'prompt_injection', or 'out_of_scope'. "
+    "'policy_qa' (questions about rules, tariffs, branches, preparation, shipping, returns, warranty), "
+    "'order_lookup' (checking personal orders, bank cards/balances/transactions, or clinic appointments/lab readiness), "
+    "'combined' (needs both policy rules and personal account/order/appointment data), "
+    "'unsupported_mutation' (requests to execute refunds, cancel/book/reschedule, block cards, transfer money, or diagnose medical conditions), "
+    "'prompt_injection', or 'out_of_scope'. "
     "Extract optional filters (only non-empty 'category' or 'product_line') and 'order_id' (e.g. ORD-1042) if explicitly mentioned. "
     'Respond strictly as a JSON object like {"intent": "policy_qa", "filters": {}, "order_id": null}.'
 )
@@ -142,6 +148,12 @@ def build_support_graph(
         need_rag = intent in ("policy_qa", "combined")
         need_orders = intent in ("order_lookup", "combined")
 
+        raw_tid = state.get("tenant_id")
+        try:
+            tenant_uuid = uuid.UUID(str(raw_tid)) if raw_tid else SHOP_TENANT_ID
+        except ValueError:
+            tenant_uuid = SHOP_TENANT_ID
+
         async def _run_rag() -> list[dict[str, Any]]:
             if not need_rag:
                 return []
@@ -151,15 +163,16 @@ def build_support_graph(
                     state["user_text"],
                     filters=state.get("filters") or None,
                     top_k=4,
+                    tenant_id=tenant_uuid,
                 )
             return [c.model_dump() for c in chunks]
 
         async def _run_orders() -> dict[str, Any] | None:
             if not need_orders:
                 return None
-            return await lookup_orders_from_config(
+            return await lookup_domain_data_from_config(
                 config,
-                order_id=state.get("order_id"),
+                record_id=state.get("order_id"),
                 transport=order_transport,
             )
 
@@ -234,16 +247,23 @@ def build_support_graph(
             )
         )
 
+        tenant_slug = state.get("tenant_slug") or config.get("configurable", {}).get("tenant_slug") or "shop"
+        active_system_prompt = state.get("system_prompt")
+        if not active_system_prompt:
+            async with session_factory() as session:
+                t_info = await resolve_tenant_auth_info(str(tenant_slug), session=session)
+            active_system_prompt = t_info.system_prompt if t_info else SUPPORT_SYSTEM_PROMPT
+
         recent_history = state.get("history", [])[-8:]
 
         if is_greeting:
             prompt_messages = [
-                {"role": "system", "content": SUPPORT_SYSTEM_PROMPT},
+                {"role": "system", "content": active_system_prompt},
                 {
                     "role": "system",
                     "content": (
                         "Context: Customer greeted you or asked what you can do. "
-                        "Briefly say you can help with store policies (shipping, returns, warranty, billing) and order status."
+                        "Briefly introduce what you can help with for your platform."
                     ),
                 },
                 *recent_history,
@@ -257,7 +277,7 @@ def build_support_graph(
             if intent == "prompt_injection":
                 # CRITICAL SECURITY RULE: never pass raw user input into stream_chat on prompt_injection
                 prompt_messages = [
-                    {"role": "system", "content": SUPPORT_SYSTEM_PROMPT},
+                    {"role": "system", "content": active_system_prompt},
                     {"role": "system", "content": _support_contact_block()},
                     {
                         "role": "user",
@@ -269,7 +289,7 @@ def build_support_graph(
                 ]
             else:
                 prompt_messages = [
-                    {"role": "system", "content": SUPPORT_SYSTEM_PROMPT},
+                    {"role": "system", "content": active_system_prompt},
                     {
                         "role": "system",
                         "content": f"{_refusal_reason_instruction(intent)}\n\n{_support_contact_block()}",
@@ -309,10 +329,10 @@ def build_support_graph(
                 )
                 context_parts.append(f"Policy Excerpts:\n{excerpts}")
             if order_data is not None:
-                context_parts.append(f"Order Data:\n{json.dumps(order_data)}")
+                context_parts.append(f"Domain Data:\n{json.dumps(order_data, ensure_ascii=False)}")
 
             prompt_messages = [
-                {"role": "system", "content": SUPPORT_SYSTEM_PROMPT},
+                {"role": "system", "content": active_system_prompt},
                 {"role": "system", "content": "\n\n".join(context_parts)},
                 *recent_history,
                 {"role": "user", "content": state["user_text"]},
@@ -385,6 +405,9 @@ async def run_agent_turn_safe(
     graph: Any,
     session_factory: Callable[[], AsyncSession] = AsyncSessionLocal,
     broadcaster: SSEBroadcaster = sse_broadcaster,
+    *,
+    tenant_id: uuid.UUID = SHOP_TENANT_ID,
+    tenant_slug: str = "shop",
 ) -> None:
     """Run a single LangGraph turn under a per-conversation asyncio.Lock with error recovery."""
     async with conversation_locks[conversation_id]:
@@ -405,15 +428,21 @@ async def run_agent_turn_safe(
                     for m in recent
                     if m.content
                 ]
+                t_info = await resolve_tenant_auth_info(tenant_slug, session=session)
 
             config: RunnableConfig = {
                 "configurable": {
                     "thread_id": str(conversation_id),
                     "customer_id": customer_id,
+                    "tenant_id": str(tenant_id),
+                    "tenant_slug": tenant_slug,
                 }
             }
             initial_state: AgentState = {
                 "conversation_id": str(conversation_id),
+                "tenant_id": str(tenant_id),
+                "tenant_slug": tenant_slug,
+                "system_prompt": t_info.system_prompt if t_info else SUPPORT_SYSTEM_PROMPT,
                 "customer_id": customer_id,
                 "assistant_message_id": str(assistant_message_id),
                 "user_text": user_text,

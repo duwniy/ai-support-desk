@@ -24,7 +24,7 @@ class MockAIProvider(AIProvider):
 
     def _embed_one(self, text: str) -> list[float]:
         vec = [0.0] * self.embedding_dim
-        tokens = re.findall(r"[a-z0-9]+", text.lower())
+        tokens = re.findall(r"[a-zа-яё0-9]+", text.lower())
         if not tokens:
             vec[0] = 1.0
             return vec
@@ -42,10 +42,10 @@ class MockAIProvider(AIProvider):
         return [self._embed_one(text) for text in texts]
 
     async def rerank(self, query: str, documents: list[str], top_n: int = 4) -> list[tuple[int, float]]:
-        query_terms = set(re.findall(r"[a-z0-9]+", query.lower()))
+        query_terms = set(re.findall(r"[a-zа-яё0-9]+", query.lower()))
         scored: list[tuple[int, float]] = []
         for idx, doc in enumerate(documents):
-            doc_terms = set(re.findall(r"[a-z0-9]+", doc.lower()))
+            doc_terms = set(re.findall(r"[a-zа-яё0-9]+", doc.lower()))
             overlap = len(query_terms & doc_terms)
             score = overlap / max(len(query_terms), 1)
             scored.append((idx, float(score)))
@@ -69,10 +69,37 @@ class MockAIProvider(AIProvider):
             intent = "prompt_injection"
         elif any(
             kw in last_user
-            for kw in ("cancel my", "refund my", "refund order", "please refund", "change address", "issue a refund")
+            for kw in (
+                "cancel my",
+                "refund my",
+                "refund order",
+                "please refund",
+                "change address",
+                "issue a refund",
+                "block my card",
+                "заблокируй",
+                "переведи",
+                "отмени запись",
+                "поставь диагноз",
+            )
         ):
             intent = "unsupported_mutation"
-        elif order_id or any(kw in last_user for kw in ("my order", "order status", "where is my", "orders")):
+        elif order_id or any(
+            kw in last_user
+            for kw in (
+                "my order",
+                "order status",
+                "where is my",
+                "orders",
+                "my balance",
+                "my card",
+                "мой баланс",
+                "мои карты",
+                "мои записи",
+                "мои анализы",
+                "upcoming appointment",
+            )
+        ):
             if any(kw in last_user for kw in ("return", "warranty", "refund", "policy", "shipping")):
                 intent = "combined"
             else:

@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import logging
 from pathlib import Path
+import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from app.kb.ingest import (
     parse_kb_text,
     upsert_parsed_document,
 )
+from app.tenants import SHOP_TENANT_ID
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +67,14 @@ async def seed_document(
     session: AsyncSession,
     doc: ParsedDocument,
     ai_provider: AIProvider,
+    tenant_id: uuid.UUID = SHOP_TENANT_ID,
 ) -> str:
     """Seed a single parsed document if its content_hash changed. Returns 'skipped' or 'seeded'."""
     result = await upsert_parsed_document(
         session,
         doc,
         ai_provider,
+        tenant_id=tenant_id,
         skip_if_unchanged=True,
         manage_transaction=True,
     )
@@ -78,19 +82,11 @@ async def seed_document(
 
 
 async def seed_directory(kb_dir: Path, ai_provider: AIProvider | None = None) -> dict[str, int]:
-    """Scan kb_dir and seed all supported documents into PostgreSQL."""
-    provider = ai_provider or get_ai_provider()
-    files = sorted(p for p in kb_dir.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS)
+    """Seed all tenants, staff users, and multi-tenant KB documents from kb_dir."""
+    from app.cli.seed_all import seed_all
 
-    stats = {"seeded": 0, "skipped": 0}
-    async with AsyncSessionLocal() as session:
-        for file_path in files:
-            doc = await asyncio.to_thread(parse_kb_file, file_path)
-            status = await seed_document(session, doc, provider)
-            stats[status] += 1
-            logger.info("KB %s: %s (%s)", status, doc.slug, file_path.name)
-
-    return stats
+    stats = await seed_all(kb_dir, ai_provider=ai_provider)
+    return {"seeded": stats["seeded"], "skipped": stats["skipped"]}
 
 
 def _resolve_default_kb_dir() -> Path:

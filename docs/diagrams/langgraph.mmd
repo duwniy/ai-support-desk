@@ -1,23 +1,26 @@
 flowchart TD
-    START(["START"]) --> TRIAGE["triage (classify intent, filters, order_id)"]
-    TRIAGE -->|"policy_qa | order_lookup | combined"| GATHER["gather_context (parallel)"]
-    TRIAGE -->|"unsupported_mutation | prompt_injection | out_of_scope"| RESPOND["respond"]
+    START(["START (run_agent_turn_safe)"]) --> LOCK["Acquire conversation_locks + Inject RunnableConfig (tenant_id, tenant_slug, customer_id)"]
+    LOCK --> TRIAGE["triage_node (Classify intent, filters, order_id)"]
 
-    subgraph GATHER_DETAIL["Parallel Context Gathering"]
-        RAG["Hybrid RAG (pgvector HNSW + FTS -> RRF -> Rerank)"]
-        TOOLS["Read-Only Order Tool (customer_id from RunnableConfig)"]
+    TRIAGE -->|"greeting"| RESPOND["respond_node (Load tenant.system_prompt)"]
+    TRIAGE -->|"policy_qa | order_lookup | combined"| GATHER["gather_context_node (asyncio.gather)"]
+    TRIAGE -->|"unsupported_mutation | prompt_injection | out_of_scope"| RESPOND
+
+    subgraph GATHER_DETAIL["Tenant-Scoped Parallel Context Gathering"]
+        RAG["HybridRetriever.retrieve(tenant_id): WHERE kb_chunks.tenant_id = tid (pgvector HNSW + FTS -> RRF -> Rerank)"]
+        TOOLS["lookup_domain_data_from_config: shop -> /orders, bank -> /bank/accounts, clinic -> /clinic/appointments"]
     end
 
     GATHER -.-> GATHER_DETAIL
     GATHER --> RESPOND
 
-    RESPOND -->|"grounded context"| ANSWERED["Stream Tokens + Emit Citations + message_done"]
-    RESPOND -->|"refusal or empty context"| REFUSAL["Honest Refusal + Support Contacts"]
+    RESPOND -->|"greeting or grounded RAG / domain facts"| ANSWERED["Stream LLM tokens -> event_log + SSEBroadcaster, persist citations + outcome=answered"]
+    RESPOND -->|"refusal intent or empty context (prompt_injection omits raw user text)"| REFUSAL["Stream polite refusal + Human Support Contact, persist outcome=honest_refusal"]
 
     ANSWERED --> END_NODE(["END"])
     REFUSAL --> END_NODE
 
-    CHECKPOINT[("PostgreSQL AsyncPostgresSaver")]
+    CHECKPOINT[("PostgreSQL Checkpointer / State")]
     TRIAGE -.-> CHECKPOINT
     GATHER -.-> CHECKPOINT
     RESPOND -.-> CHECKPOINT

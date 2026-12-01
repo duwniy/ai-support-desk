@@ -22,6 +22,7 @@ export interface KBDocumentItem {
 export interface ConversationSummary {
   id: string;
   customer_id: string;
+  control_mode?: 'ai' | 'human_requested' | 'human';
   message_count: number;
   last_message_preview: string;
   created_at: string | null;
@@ -46,8 +47,17 @@ export interface ConversationMessage {
   created_at: string | null;
 }
 
+export interface StaffSessionInfo {
+  token: string;
+  email: string;
+  role: 'admin' | 'operator';
+  tenant_slug: string;
+  tenant_name: string;
+}
+
 export const ADMIN_JWT_KEY = 'admin_jwt';
 export const ADMIN_EMAIL_KEY = 'admin_email';
+export const ADMIN_SESSION_KEY = 'admin_staff_session';
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -70,6 +80,7 @@ export async function adminFetch(
   if (res.status === 401) {
     sessionStorage.removeItem(ADMIN_JWT_KEY);
     sessionStorage.removeItem(ADMIN_EMAIL_KEY);
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
     onUnauthorized?.();
     throw new UnauthorizedError();
   }

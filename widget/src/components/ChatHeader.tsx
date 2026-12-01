@@ -1,13 +1,20 @@
 import { X } from 'lucide-react';
+import { TenantThemeConfig } from '../hooks/useHostAuth';
 import { CustomerInfo } from '../types/chat';
 
 interface ChatHeaderProps {
   customer: CustomerInfo | null;
+  tenantConfig: TenantThemeConfig;
   sseStatus: 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
   isAuthLocked?: boolean;
 }
 
-export function ChatHeader({ customer, sseStatus, isAuthLocked }: ChatHeaderProps) {
+export function ChatHeader({
+  customer,
+  tenantConfig,
+  sseStatus,
+  isAuthLocked,
+}: ChatHeaderProps) {
   const statusColor = isAuthLocked
     ? 'bg-[#D4D4D8]'
     : sseStatus === 'connected'
@@ -27,16 +34,22 @@ export function ChatHeader({ customer, sseStatus, isAuthLocked }: ChatHeaderProp
           <h1 className="truncate text-[15px] font-semibold tracking-tight text-[#171717]">
             Chatix
           </h1>
-          <span className="rounded-full bg-[#F3F0FF] px-2 py-0.5 text-[10px] font-semibold text-[#5536D9]">
-            Ozon Support
+          <span
+            style={{
+              backgroundColor: `${tenantConfig.brand_color}15`,
+              color: tenantConfig.brand_color,
+            }}
+            className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+          >
+            {tenantConfig.name}
           </span>
         </div>
         <p className="mt-0.5 truncate text-[12px] text-[#737373]">
           {isAuthLocked
             ? 'Гостевой режим • требуется вход'
             : customer
-            ? `Signed in as ${customer.name || customer.id}`
-            : 'Connecting to Ozon...'}
+            ? `Вы вошли как ${customer.name || customer.id}`
+            : `Подключение к ${tenantConfig.name}...`}
         </p>
       </div>
       <button

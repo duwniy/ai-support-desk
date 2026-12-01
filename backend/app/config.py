@@ -15,14 +15,17 @@ class Settings(BaseSettings):
 
     # Auth & Security
     WIDGET_JWT_SECRET: str = "dev-widget-jwt-secret-change-in-prod-32chars"
+    BANK_WIDGET_JWT_SECRET: str = "dev-bank-widget-jwt-secret-change-in-prod-32c"
+    CLINIC_WIDGET_JWT_SECRET: str = "dev-clinic-widget-jwt-secret-change-in-prod-32"
     WIDGET_JWT_TTL_SECONDS: int = 3600
     HOST_SERVICE_KEY: str = "dev-host-service-key-change-in-prod"
     ALLOWED_ORIGINS: str = "http://localhost,http://localhost:80"
 
-    # Admin Auth (strictly isolated from Widget JWT)
-    ADMIN_EMAIL: str = "admin@demo.local"
-    ADMIN_PASSWORD: str = "admin123"
-    ADMIN_JWT_SECRET: str = "dev-admin-jwt-secret-change-me"
+    # Staff / Admin RBAC Auth (strictly isolated from Widget JWTs)
+    STAFF_JWT_SECRET: str = "dev-staff-jwt-secret-change-in-prod-32chars"
+    ADMIN_EMAIL: str = "admin@shop.uz"
+    ADMIN_PASSWORD: str = "password123"
+    ADMIN_JWT_SECRET: str = "dev-staff-jwt-secret-change-in-prod-32chars"
 
     # Storage & Support Fallback
     MEDIA_ROOT: str = "/data/media"

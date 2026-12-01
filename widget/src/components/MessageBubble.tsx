@@ -6,6 +6,7 @@ import { CitationPills } from './CitationPills';
 
 interface MessageBubbleProps {
   message: ChatMessage;
+  brandColor?: string;
   fetchAuthenticatedBlobUrl: (url: string) => Promise<string>;
   requestTtsAudio: (messageId: string) => Promise<string>;
   onRetryMessage: (clientMessageId: string) => Promise<void>;
@@ -13,6 +14,7 @@ interface MessageBubbleProps {
 
 export function MessageBubble({
   message,
+  brandColor = '#6347F5',
   fetchAuthenticatedBlobUrl,
   requestTtsAudio,
   onRetryMessage,
@@ -24,11 +26,12 @@ export function MessageBubble({
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
       <div
+        style={isUser ? { backgroundColor: brandColor } : undefined}
         className={`max-w-[85%] break-words text-[14px] leading-[1.55] ${
           isUser
-            ? 'rounded-[16px] rounded-br-[6px] bg-[#6240F5] px-4 py-2.5 text-white'
+            ? 'rounded-[16px] rounded-br-[6px] bg-[#6347F5] px-4 py-2.5 text-white'
             : isRefusal
-            ? 'rounded-[16px] rounded-bl-[6px] border border-[#E6E0FF] bg-[#F8F7FF] px-4 py-3 text-[#202124]'
+            ? 'rounded-[16px] rounded-bl-[6px] border border-slate-200 bg-slate-50 px-4 py-3 text-[#202124]'
             : isError
             ? 'rounded-[16px] rounded-bl-[6px] border border-red-200 bg-red-50 px-4 py-3 text-red-800'
             : 'rounded-[16px] rounded-bl-[6px] bg-[#F5F5F7] px-4 py-3 text-[#202124]'
@@ -37,13 +40,16 @@ export function MessageBubble({
         {isUser && message.input_mode === 'voice' && (
           <div className="mb-1 flex items-center gap-1 text-[11px] font-medium text-white/80">
             <Mic className="h-3 w-3" />
-            <span>Voice note</span>
+            <span>Голосовое сообщение</span>
           </div>
         )}
         {isRefusal && (
-          <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[#5536D9]">
+          <div
+            style={{ color: brandColor }}
+            className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold"
+          >
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>Human Support Referral</span>
+            <span>Перевод на специалиста</span>
           </div>
         )}
 

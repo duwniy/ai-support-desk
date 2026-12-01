@@ -4,6 +4,21 @@
   var expectedOrigin = window.location.origin;
   var isOpen = false;
 
+  function detectTenantSlug() {
+    var scriptEl = document.querySelector('script[src*="/widget/loader.js"]');
+    var attrTenant = scriptEl && scriptEl.getAttribute('data-tenant');
+    if (attrTenant) return attrTenant.toLowerCase();
+    if (window.__HOST_TENANT_SLUG__) return String(window.__HOST_TENANT_SLUG__).toLowerCase();
+    var p = (window.location.pathname || '/').toLowerCase();
+    if (p === '/bank' || p.indexOf('/bank/') === 0) return 'bank';
+    if (p === '/clinic' || p.indexOf('/clinic/') === 0) return 'clinic';
+    return 'shop';
+  }
+
+  var currentTenant = detectTenantSlug();
+  var currentBrandColor =
+    currentTenant === 'bank' ? '#0F766E' : currentTenant === 'clinic' ? '#2563EB' : '#6347F5';
+
   var container = document.createElement('div');
   container.id = 'support-widget-root';
   container.style.position = 'fixed';
@@ -27,7 +42,8 @@
   panel.style.background = '#FFFFFF';
 
   var iframe = document.createElement('iframe');
-  iframe.src = '/widget/index.html?v=' + Date.now();
+  iframe.src =
+    '/widget/index.html?tenant=' + encodeURIComponent(currentTenant) + '&v=' + Date.now();
   iframe.title = 'Chatix Support';
   iframe.allow = 'microphone';
   iframe.style.width = '100%';
@@ -43,32 +59,50 @@
   button.style.height = '56px';
   button.style.borderRadius = '9999px';
   button.style.border = 'none';
-  button.style.background = '#6240F5';
+  button.style.background = currentBrandColor;
   button.style.color = '#FFFFFF';
   button.style.cursor = 'pointer';
-  button.style.boxShadow = '0 8px 22px rgba(98, 64, 245, 0.34)';
+  button.style.boxShadow = '0 8px 22px rgba(17, 24, 39, 0.28)';
   button.style.display = 'flex';
   button.style.alignItems = 'center';
   button.style.justifyContent = 'center';
   button.style.marginLeft = 'auto';
-  button.style.transition = 'transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease';
+  button.style.transition =
+    'transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease';
   button.innerHTML =
     '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
 
   button.addEventListener('mouseenter', function () {
-    button.style.background = '#5536D9';
     button.style.transform = 'scale(1.05)';
-    button.style.boxShadow = '0 10px 26px rgba(98, 64, 245, 0.42)';
   });
   button.addEventListener('mouseleave', function () {
-    button.style.background = '#6240F5';
     button.style.transform = 'scale(1)';
-    button.style.boxShadow = '0 8px 22px rgba(98, 64, 245, 0.34)';
   });
 
   container.appendChild(panel);
   container.appendChild(button);
   document.body.appendChild(container);
+
+  function applyLauncherTheme(slug) {
+    var fallback =
+      slug === 'bank' ? '#0F766E' : slug === 'clinic' ? '#2563EB' : '#6347F5';
+    currentBrandColor = fallback;
+    button.style.background = currentBrandColor;
+
+    fetch('/api/client/tenant-config?tenant=' + encodeURIComponent(slug))
+      .then(function (r) {
+        return r.ok ? r.json() : null;
+      })
+      .then(function (cfg) {
+        if (cfg && cfg.brand_color && slug === currentTenant) {
+          currentBrandColor = cfg.brand_color;
+          button.style.background = currentBrandColor;
+        }
+      })
+      .catch(function () {});
+  }
+
+  applyLauncherTheme(currentTenant);
 
   function setOpen(nextOpen) {
     isOpen = nextOpen;
@@ -83,25 +117,32 @@
     if (!iframe.contentWindow) return;
     if (typeof window.__HOST_GET_SUPPORT_TOKEN__ !== 'function') {
       iframe.contentWindow.postMessage(
-        { type: 'HOST_AUTH_TOKEN', token: null, customer: null },
+        { type: 'HOST_AUTH_TOKEN', token: null, customer: null, tenantSlug: currentTenant },
         expectedOrigin
       );
       return;
     }
     try {
       var auth = await window.__HOST_GET_SUPPORT_TOKEN__();
+      var nextTenant =
+        (auth && auth.tenantSlug) || window.__HOST_TENANT_SLUG__ || detectTenantSlug();
+      if (nextTenant && nextTenant !== currentTenant) {
+        currentTenant = nextTenant;
+        applyLauncherTheme(currentTenant);
+      }
       iframe.contentWindow.postMessage(
         {
           type: 'HOST_AUTH_TOKEN',
           token: auth && auth.token ? auth.token : null,
           customer: auth && auth.customer ? auth.customer : null,
+          tenantSlug: currentTenant,
         },
         expectedOrigin
       );
     } catch (err) {
       console.error('SupportWidget failed to fetch host token:', err);
       iframe.contentWindow.postMessage(
-        { type: 'HOST_AUTH_TOKEN', token: null, customer: null },
+        { type: 'HOST_AUTH_TOKEN', token: null, customer: null, tenantSlug: currentTenant },
         expectedOrigin
       );
     }
@@ -128,6 +169,18 @@
     },
     reloadAuth: function () {
       return sendHostToken();
+    },
+    setTenant: function (slug) {
+      if (!slug) return;
+      var normalized = String(slug).toLowerCase();
+      currentTenant = normalized;
+      applyLauncherTheme(currentTenant);
+      if (iframe.contentWindow) {
+        iframe.contentWindow.postMessage(
+          { type: 'HOST_TENANT_CHANGE', tenantSlug: currentTenant },
+          expectedOrigin
+        );
+      }
     },
   };
 })();

@@ -1,8 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
-import secrets
-from typing import Any
+from typing import Any, Literal
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -17,75 +16,171 @@ from app.adapters.base import AIProvider
 from app.config import settings
 from app.db import get_db
 from app.kb.ingest import ingest_kb_document
-from app.models import Conversation, KBChunk, KBDocument, Message
+from app.models import Conversation, KBChunk, KBDocument, Message, StaffUser, Tenant
+from app.tenants import SHOP_TENANT_ID, get_tenant_specs, verify_password
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-_admin_bearer = HTTPBearer(auto_error=False)
+_staff_bearer = HTTPBearer(auto_error=False)
 _MAX_KB_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 _ALLOWED_KB_EXTENSIONS = {".md", ".txt"}
 
 
-class AdminLoginRequest(BaseModel):
+class StaffLoginRequest(BaseModel):
     email: str
     password: str
 
 
-class AdminLoginResponse(BaseModel):
+class StaffLoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     email: str
+    role: Literal["admin", "operator"]
+    tenant_id: str
+    tenant_slug: str
+    tenant_name: str
 
 
-class AdminContext(BaseModel):
+class StaffContext(BaseModel):
+    """Authenticated tenant-scoped staff user ('admin' | 'operator')."""
+
+    id: uuid.UUID
     email: str
-    role: str = "admin"
+    role: Literal["admin", "operator"]
+    tenant_id: uuid.UUID
+    tenant_slug: str
+    tenant_name: str
 
 
-def create_admin_jwt(email: str, ttl_seconds: int = 86400) -> str:
+# Keep AdminContext alias for compatibility
+AdminContext = StaffContext
+
+
+def create_staff_jwt(
+    *,
+    staff_id: uuid.UUID,
+    email: str,
+    role: Literal["admin", "operator"],
+    tenant_id: uuid.UUID,
+    tenant_slug: str,
+    tenant_name: str,
+    ttl_seconds: int = 86400,
+) -> str:
+    """Create an HS256 JWT signed with STAFF_JWT_SECRET for a tenant-scoped staff user."""
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
-        "sub": email,
+        "sub": str(staff_id),
         "email": email,
-        "role": "admin",
+        "role": role,
+        "tenant_id": str(tenant_id),
+        "tenant_slug": tenant_slug,
+        "tenant_name": tenant_name,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp()),
     }
-    return jwt.encode(payload, settings.ADMIN_JWT_SECRET, algorithm="HS256")
+    return jwt.encode(payload, settings.STAFF_JWT_SECRET, algorithm="HS256")
 
 
-async def require_admin(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_admin_bearer),
-) -> AdminContext:
-    """Strictly verify Admin JWT signed with ADMIN_JWT_SECRET and role == 'admin'."""
+def create_admin_jwt(
+    email: str = "admin@shop.uz",
+    ttl_seconds: int = 86400,
+    *,
+    staff_id: uuid.UUID | None = None,
+    role: Literal["admin", "operator"] = "admin",
+    tenant_id: uuid.UUID = SHOP_TENANT_ID,
+    tenant_slug: str = "shop",
+    tenant_name: str = "Demo Shop",
+) -> str:
+    """Convenience helper creating a tenant-scoped staff JWT (defaults to Demo Shop admin)."""
+    return create_staff_jwt(
+        staff_id=staff_id or uuid.UUID("00000000-0000-0000-0000-000000000201"),
+        email=email,
+        role=role,
+        tenant_id=tenant_id,
+        tenant_slug=tenant_slug,
+        tenant_name=tenant_name,
+        ttl_seconds=ttl_seconds,
+    )
+
+
+async def require_staff(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_staff_bearer),
+) -> StaffContext:
+    """Verify Staff JWT strictly with STAFF_JWT_SECRET; allows both 'admin' and 'operator'."""
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid admin authorization header",
+            detail="Missing or invalid staff authorization header",
         )
     try:
         payload = jwt.decode(
             credentials.credentials,
-            settings.ADMIN_JWT_SECRET,
+            settings.STAFF_JWT_SECRET,
             algorithms=["HS256"],
         )
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Admin token has expired",
+            detail="Staff token has expired",
         ) from exc
     except jwt.InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid admin token",
+            detail="Invalid staff token",
         ) from exc
 
-    if payload.get("role") != "admin" or not isinstance(payload.get("email"), str):
+    role = payload.get("role")
+    email = payload.get("email")
+    raw_tid = payload.get("tenant_id")
+    raw_sub = payload.get("sub")
+    tenant_slug = payload.get("tenant_slug")
+    tenant_name = payload.get("tenant_name")
+
+    if role not in ("admin", "operator") or not isinstance(email, str) or not raw_tid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Insufficient admin privileges",
+            detail="Invalid staff token claims",
         )
-    return AdminContext(email=payload["email"], role="admin")
+
+    try:
+        tenant_id = uuid.UUID(str(raw_tid))
+        staff_id = uuid.UUID(str(raw_sub)) if raw_sub else uuid.uuid4()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed UUID in staff token",
+        ) from exc
+
+    resolved_slug = str(tenant_slug or "shop")
+    resolved_name = str(tenant_name or get_tenant_specs().get(resolved_slug, get_tenant_specs()["shop"]).name)
+    return StaffContext(
+        id=staff_id,
+        email=email,
+        role=role,
+        tenant_id=tenant_id,
+        tenant_slug=resolved_slug,
+        tenant_name=resolved_name,
+    )
+
+
+async def require_admin(staff: StaffContext = Depends(require_staff)) -> StaffContext:
+    """Enforce role == 'admin' (403 Forbidden for operators)."""
+    if staff.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required",
+        )
+    return staff
+
+
+async def require_operator(staff: StaffContext = Depends(require_staff)) -> StaffContext:
+    """Enforce role == 'operator' (403 Forbidden for admins)."""
+    if staff.role != "operator":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operator role required",
+        )
+    return staff
 
 
 def _slugify_filename(filename: str) -> str:
@@ -94,26 +189,58 @@ def _slugify_filename(filename: str) -> str:
     return cleaned or "document"
 
 
-@router.post("/auth/login", response_model=AdminLoginResponse)
-async def admin_login(body: AdminLoginRequest) -> AdminLoginResponse:
-    """Authenticate admin credentials and issue an isolated Admin HS256 JWT."""
-    email_ok = secrets.compare_digest(body.email.strip().lower(), settings.ADMIN_EMAIL.strip().lower())
-    password_ok = secrets.compare_digest(body.password, settings.ADMIN_PASSWORD)
-    if not (email_ok and password_ok):
+@router.post("/auth/login", response_model=StaffLoginResponse)
+async def staff_login(
+    body: StaffLoginRequest,
+    db: AsyncSession = Depends(get_db),
+) -> StaffLoginResponse:
+    """Authenticate against staff_users and issue a tenant-scoped Staff HS256 JWT."""
+    normalized_email = body.email.strip().lower()
+    stmt = (
+        select(StaffUser, Tenant)
+        .join(Tenant, StaffUser.tenant_id == Tenant.id)
+        .where(func.lower(StaffUser.email) == normalized_email)
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid admin email or password",
+            detail="Invalid staff email or password",
         )
-    token = create_admin_jwt(settings.ADMIN_EMAIL)
-    return AdminLoginResponse(access_token=token, token_type="bearer", email=settings.ADMIN_EMAIL)
+
+    staff_user, tenant = row
+    if not verify_password(body.password, staff_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid staff email or password",
+        )
+
+    role: Literal["admin", "operator"] = "operator" if staff_user.role == "operator" else "admin"
+    token = create_staff_jwt(
+        staff_id=staff_user.id,
+        email=staff_user.email,
+        role=role,
+        tenant_id=tenant.id,
+        tenant_slug=tenant.slug,
+        tenant_name=tenant.name,
+    )
+    return StaffLoginResponse(
+        access_token=token,
+        token_type="bearer",
+        email=staff_user.email,
+        role=role,
+        tenant_id=str(tenant.id),
+        tenant_slug=tenant.slug,
+        tenant_name=tenant.name,
+    )
 
 
 @router.get("/kb/documents")
 async def list_kb_documents(
-    _admin: AdminContext = Depends(require_admin),
+    staff: StaffContext = Depends(require_staff),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """List all knowledge base documents with their chunk counts."""
+    """List KB documents scoped strictly to staff.tenant_id (read-only for operator, full for admin)."""
     stmt = (
         select(
             KBDocument.id,
@@ -125,6 +252,7 @@ async def list_kb_documents(
             func.count(KBChunk.id).label("chunk_count"),
         )
         .outerjoin(KBChunk, KBChunk.document_id == KBDocument.id)
+        .where(KBDocument.tenant_id == staff.tenant_id)
         .group_by(KBDocument.id)
         .order_by(KBDocument.updated_at.desc())
     )
@@ -149,11 +277,11 @@ async def upload_kb_document(
     title: str | None = Form(default=None),
     category: str = Form(default="general"),
     product_line: str = Form(default="general"),
-    _admin: AdminContext = Depends(require_admin),
+    admin: StaffContext = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     ai_provider: AIProvider = Depends(get_ai_provider),
 ) -> dict[str, Any]:
-    """Upload and ingest a UTF-8 .md or .txt knowledge base document into pgvector."""
+    """Admin-only: upload and ingest a UTF-8 .md or .txt KB document into admin.tenant_id."""
     filename = file.filename or "document.md"
     ext = Path(filename).suffix.lower()
     if ext not in _ALLOWED_KB_EXTENSIONS:
@@ -191,6 +319,7 @@ async def upload_kb_document(
         content=content,
         category=category or "general",
         product_line=product_line or "general",
+        tenant_id=admin.tenant_id,
     )
     await db.commit()
     return {
@@ -206,27 +335,52 @@ async def upload_kb_document(
 @router.delete("/kb/documents/{document_id}")
 async def delete_kb_document(
     document_id: uuid.UUID,
-    _admin: AdminContext = Depends(require_admin),
+    admin: StaffContext = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Delete a KB document and its chunks."""
-    doc = (await db.execute(select(KBDocument).where(KBDocument.id == document_id))).scalar_one_or_none()
+    """Admin-only: delete a KB document belonging strictly to admin.tenant_id."""
+    doc = (
+        await db.execute(
+            select(KBDocument).where(
+                KBDocument.id == document_id,
+                KBDocument.tenant_id == admin.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
     if doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KB document not found")
 
-    await db.execute(delete(KBChunk).where(KBChunk.document_id == document_id))
-    await db.execute(delete(KBDocument).where(KBDocument.id == document_id))
+    await db.execute(
+        delete(KBChunk).where(
+            KBChunk.document_id == document_id,
+            KBChunk.tenant_id == admin.tenant_id,
+        )
+    )
+    await db.execute(
+        delete(KBDocument).where(
+            KBDocument.id == document_id,
+            KBDocument.tenant_id == admin.tenant_id,
+        )
+    )
     await db.commit()
     return {"deleted": True, "id": str(document_id)}
 
 
 @router.get("/metrics")
 async def get_admin_metrics(
-    _admin: AdminContext = Depends(require_admin),
+    staff: StaffContext = Depends(require_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, int]:
-    """Return live aggregate metrics from PostgreSQL."""
-    total_conversations = int((await db.execute(select(func.count(Conversation.id)))).scalar_one() or 0)
+    """Return live aggregate metrics strictly scoped to staff.tenant_id."""
+    tid = staff.tenant_id
+    total_conversations = int(
+        (
+            await db.execute(
+                select(func.count(Conversation.id)).where(Conversation.tenant_id == tid)
+            )
+        ).scalar_one()
+        or 0
+    )
     msg_row = (
         await db.execute(
             select(
@@ -236,10 +390,26 @@ async def get_admin_metrics(
                 func.coalesce(func.sum(case((Message.input_mode == "voice", 1), else_=0)), 0).label("voice_messages"),
                 func.coalesce(func.sum(case((Message.outcome == "honest_refusal", 1), else_=0)), 0).label("honest_refusals"),
             )
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(Conversation.tenant_id == tid)
         )
     ).one()
-    kb_documents = int((await db.execute(select(func.count(KBDocument.id)))).scalar_one() or 0)
-    kb_chunks = int((await db.execute(select(func.count(KBChunk.id)))).scalar_one() or 0)
+    kb_documents = int(
+        (
+            await db.execute(
+                select(func.count(KBDocument.id)).where(KBDocument.tenant_id == tid)
+            )
+        ).scalar_one()
+        or 0
+    )
+    kb_chunks = int(
+        (
+            await db.execute(
+                select(func.count(KBChunk.id)).where(KBChunk.tenant_id == tid)
+            )
+        ).scalar_one()
+        or 0
+    )
 
     return {
         "total_conversations": total_conversations,
@@ -255,10 +425,10 @@ async def get_admin_metrics(
 
 @router.get("/conversations")
 async def list_admin_conversations(
-    _admin: AdminContext = Depends(require_admin),
+    staff: StaffContext = Depends(require_staff),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """List all customer conversations ordered by latest activity."""
+    """List customer conversations strictly scoped to staff.tenant_id."""
     last_msg_subq = (
         select(Message.content)
         .where(Message.conversation_id == Conversation.id)
@@ -271,12 +441,15 @@ async def list_admin_conversations(
         select(
             Conversation.id,
             Conversation.customer_id,
+            Conversation.control_mode,
+            Conversation.assigned_operator_id,
             Conversation.created_at,
             Conversation.updated_at,
             func.count(Message.id).label("message_count"),
             last_msg_subq.label("last_message_preview"),
         )
         .outerjoin(Message, Message.conversation_id == Conversation.id)
+        .where(Conversation.tenant_id == staff.tenant_id)
         .group_by(Conversation.id)
         .order_by(Conversation.updated_at.desc())
     )
@@ -285,6 +458,10 @@ async def list_admin_conversations(
         {
             "id": str(row.id),
             "customer_id": row.customer_id,
+            "control_mode": getattr(row, "control_mode", "ai") or "ai",
+            "assigned_operator_id": (
+                str(row.assigned_operator_id) if getattr(row, "assigned_operator_id", None) else None
+            ),
             "message_count": int(row.message_count or 0),
             "last_message_preview": (row.last_message_preview or "")[:120],
             "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -297,12 +474,17 @@ async def list_admin_conversations(
 @router.get("/conversations/{conversation_id}/messages")
 async def get_admin_conversation_messages(
     conversation_id: uuid.UUID,
-    _admin: AdminContext = Depends(require_admin),
+    staff: StaffContext = Depends(require_staff),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """Return chronological messages for a given conversation."""
+    """Return chronological messages for a conversation owned by staff.tenant_id."""
     conv = (
-        await db.execute(select(Conversation.id).where(Conversation.id == conversation_id))
+        await db.execute(
+            select(Conversation.id).where(
+                Conversation.id == conversation_id,
+                Conversation.tenant_id == staff.tenant_id,
+            )
+        )
     ).scalar_one_or_none()
     if conv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")

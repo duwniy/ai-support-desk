@@ -3,23 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>C4 — AI Customer Support Desk (Client-Only Text &amp; Voice MVP)</title>
+<title>C4 — Chatix Multi-Tenant AI Customer Support Desk (Lite 3-Container MVP)</title>
 <style>
 :root{--bg:#f4f3ef;--canvas:#fbfbf9;--grid:#e4e2db;--text:#1d1d1b;--muted:#5d5c57;--edge:#3b3b38}
 @media (prefers-color-scheme:dark){:root{--bg:#161618;--canvas:#111113;--grid:#262629;--text:#ececea;--muted:#a3a29c;--edge:#d6d6d2}}
 *{box-sizing:border-box}
 body{margin:0;padding:24px 16px 48px;background:var(--bg);color:var(--text);font-family:"Segoe UI",Helvetica,Arial,sans-serif}
-main{max-width:1180px;margin:0 auto}
-h1{font-size:24px;margin:0 0 12px}
+main{max-width:1360px;margin:0 auto}
+h1{font-size:24px;margin:0 0 10px}
 h2{font-size:18px;margin:36px 0 4px}
-p{margin:0 0 12px;color:var(--muted);font-size:14px}
-.lg{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;color:var(--muted)}
+p{margin:0 0 12px;color:var(--muted);font-size:14px;line-height:1.45}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.badge{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid var(--grid);background:var(--canvas);color:var(--text)}
+.lg{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;color:var(--muted);margin-bottom:8px}
 .lg span{display:inline-flex;align-items:center;gap:7px}
 .lg i{width:14px;height:14px;border-radius:3px;border:1px solid}
 .cv{border:1px solid var(--grid);border-radius:10px;overflow-x:auto;background-color:var(--canvas);
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
   background-size:20px 20px}
-.cv svg{display:block;width:100%;min-width:960px;height:auto;margin:0 auto}
+.cv svg{display:block;width:100%;min-width:1060px;height:auto;margin:0 auto}
 .bx{fill:#5ea6ee;stroke:#3a82cf;stroke-width:1.2}
 .gx{fill:#6b5d6d;stroke:#4d414f;stroke-width:1.2}
 .cy{fill:#1c86b6;stroke:#52b6e2;stroke-width:1.2}
@@ -27,12 +29,12 @@ p{margin:0 0 12px;color:var(--muted);font-size:14px}
 .lg .cy{background:#1c86b6;border-color:#52b6e2}
 .lg .gx{background:#6b5d6d;border-color:#4d414f}
 text{text-anchor:middle}
-.t{font-size:14px;font-weight:700}
-.s{font-size:11px}
-.d{font-size:11.5px}
+.t{font-size:13.5px;font-weight:700}
+.s{font-size:10.5px}
+.d{font-size:11px}
 .t-bx{fill:#0a1e33}.t-gx{fill:#f1ebf2}.t-cy{fill:#eef8fd}
 .edge{fill:none;stroke:var(--edge);stroke-width:1.2}
-.el{font-size:11px;fill:var(--text)}
+.el{font-size:10.5px;fill:var(--text)}
 .bt{text-anchor:start;font-size:14px;font-weight:700;fill:var(--text)}
 .bs{text-anchor:start;font-size:11px;fill:var(--muted)}
 </style>
@@ -46,24 +48,30 @@ text{text-anchor:middle}
   </defs>
 </svg>
 <main>
-<h1>AI Customer Support Desk — C4 (Client-Only Text &amp; Voice MVP)</h1>
+<h1>Chatix — Multi-Tenant AI Customer Support Desk (Lite 3-Container MVP)</h1>
+<div class="badges">
+  <span class="badge">Shared-Schema Multi-Tenancy (tenant_id)</span>
+  <span class="badge">3 Tenants: Demo Shop (/shop) · Demo Bank (/bank) · Demo Clinic (/clinic)</span>
+  <span class="badge">Staff Portal (/admin/) with RBAC: Admin vs Operator</span>
+  <span class="badge">3 Docker Containers: nginx · backend (--workers 1) · postgres (pgvector)</span>
+</div>
 <div class="lg">
   <span><i class="bx"></i>Person / Internal System / Container / Component</span>
-  <span><i class="cy"></i>Database / Broker / Storage</span>
-  <span><i class="gx"></i>External System / AI</span>
+  <span><i class="cy"></i>Database / Volume Storage</span>
+  <span><i class="gx"></i>External Host Domain / External AI API</span>
 </div>
 
 <h2>C1: System Context</h2>
-<p>Client-only text &amp; voice MVP: no Agent Inbox, no Admin UI, no MinIO. Knowledge base is seeded locally via CLI.</p>
-<div class="cv"><svg id="c1" viewBox="0 0 1000 650" role="img" aria-label="C1 System Context diagram"></svg></div>
+<p>One shared-schema platform serves 3 isolated business tenants (Demo Shop, Demo Bank, Demo Clinic) across 3 personas (Client, Tenant Admin, Tenant Operator) with per-tenant JWT secrets, RAG knowledge bases, and read-only domain APIs.</p>
+<div class="cv"><svg id="c1" viewBox="0 0 1200 720" role="img" aria-label="C1 System Context diagram"></svg></div>
 
-<h2>C2: Container</h2>
-<p>Lite Client-Only MVP: Customer Widget, Nginx, single Backend API (agent, RAG, STT/TTS in-process), Postgres + pgvector and Media Storage. No Worker, no Redis.</p>
-<div class="cv"><svg id="c2" viewBox="0 0 1180 1080" role="img" aria-label="C2 Container diagram"></svg></div>
+<h2>C2: Container (3-Container Docker Deployment)</h2>
+<p>Nginx serves the multi-route Host Portals (/shop, /bank, /clinic), Chatix Customer Widget (/widget/*), and Staff Portal (/admin/*), proxying REST and unbuffered fetch-SSE to a single-process FastAPI Backend (--workers 1) backed by PostgreSQL + pgvector and local /data/media volume. No Redis, no background worker.</p>
+<div class="cv"><svg id="c2" viewBox="0 0 1340 1080" role="img" aria-label="C2 Container diagram"></svg></div>
 
-<h2>C3: Component (Backend API)</h2>
-<p>Internal components of the single Backend API (Lite MVP): agent graph, read-only tools, RAG and voice run in-process. KB is seeded via CLI.</p>
-<div class="cv"><svg id="c3b" viewBox="0 0 1320 1140" role="img" aria-label="C3 Backend API component diagram"></svg></div>
+<h2>C3: Component (Backend API — FastAPI --workers 1)</h2>
+<p>Internal components of the FastAPI process: isolated Per-Tenant Widget JWT &amp; Staff RBAC JWT auth, Client &amp; Admin routes, in-process SSE Broadcaster, LangGraph Agent with dynamic tenant system prompts, tenant-filtered Hybrid RAG, tenant-routed Domain Tools, Live KB Ingestion, and Voice STT/TTS pipeline.</p>
+<div class="cv"><svg id="c3b" viewBox="0 0 1400 1180" role="img" aria-label="C3 Backend API component diagram"></svg></div>
 </main>
 
 <script>
@@ -105,9 +113,9 @@ function node(layer, n) {
   } else {
     el(g, 'rect', {class: n.tone, x, y, width: w, height: h, rx: 8});
   }
-  const rows = [[n.title, 't', 18]];
-  wrap(g, n.type, 's', w - 20).forEach(l => rows.push([l, 's', 14]));
-  if (n.desc) wrap(g, n.desc, 'd', w - 24).forEach((l, i) => rows.push([l, 'd', i ? 14.5 : 19]));
+  const rows = [[n.title, 't', 17]];
+  wrap(g, n.type, 's', w - 20).forEach(l => rows.push([l, 's', 13.5]));
+  if (n.desc) wrap(g, n.desc, 'd', w - 22).forEach((l, i) => rows.push([l, 'd', i ? 14 : 18]));
   let cy = top + (height - rows.reduce((a, r) => a + r[2], 0)) / 2;
   for (const [str, cls, lh] of rows) {
     cy += lh;
@@ -123,7 +131,6 @@ function lab(layer, x, y, lines) {
   Object.entries({x: b.x - 4, y: b.y - 2, width: b.width + 8, height: b.height + 4})
     .forEach(([k, v]) => bg.setAttribute(k, v));
 }
-/* Layer order: boundary, edges, labels, nodes */
 function draw(id, spec) {
   const svg = document.getElementById(id);
   const [bl, edges, labels, nodes] = [0, 1, 2, 3].map(() => el(svg, 'g', {}));
@@ -134,7 +141,14 @@ function draw(id, spec) {
     el(bl, 'text', {class: 'bt', x: x + 16, y: y + 24}, title);
     el(bl, 'text', {class: 'bs', x: x + 16, y: y + 40}, sub);
   }
-  /* [path, arrow?] ; arrow=false is used for branches that join a shared trunk */
+  if (spec.subBoundaries) {
+    spec.subBoundaries.forEach(({r: [x, y, w, h], title, sub}) => {
+      el(bl, 'rect', {x, y, width: w, height: h, rx: 12, fill: 'none',
+        stroke: 'var(--muted)', 'stroke-dasharray': '3 3', opacity: '0.65'});
+      el(bl, 'text', {class: 'bt', x: x + 12, y: y + 20, style: 'font-size:12px'}, title);
+      if (sub) el(bl, 'text', {class: 'bs', x: x + 12, y: y + 34, style: 'font-size:10px'}, sub);
+    });
+  }
   spec.edges.forEach(([d, arrow = true]) => {
     const a = {class: 'edge', d};
     if (arrow) a['marker-end'] = 'url(#a)';
@@ -146,95 +160,140 @@ function draw(id, spec) {
 const N = (shape, tone, r, title, type, desc) => ({shape, tone, r, title, type, desc});
 
 function render() {
-/* ---------- C1 ---------- */
+/* ---------- C1: System Context ---------- */
 draw('c1', {
   nodes: [
-    N('person','bx',[610,20,280,160],'Client','[Person]','Asks questions by text or voice note, listens to spoken replies (TTS), and checks order status.'),
-    N('box','gx',[80,260,260,130],'Host Application','[Software System, External]','Demo Shop: embeds widget, owns order data, issues signed Host JWT.'),
-    N('box','bx',[610,260,280,130],'AI Customer Support','[Software System]','Grounded text & voice-note chat with RAG citations, read-only order lookup, honest refusal / support contact and on-demand TTS.'),
-    N('box','gx',[610,500,280,120],'Custom AI API','[External AI]','Unified external AI API: LLM, embeddings, reranking, STT and TTS.')
+    N('person','bx',[110,20,280,165],'Client','[Person]','Customer / patient on Demo Shop (/shop), Demo Bank (/bank), or Demo Clinic (/clinic); chats by text/voice and plays TTS.'),
+    N('person','bx',[460,20,280,165],'Tenant Admin','[Person: role=admin]','Logs into /admin/ for their tenant; uploads & deletes .md/.txt KB docs into pgvector, views metrics & chats.'),
+    N('person','bx',[810,20,280,165],'Tenant Operator','[Person: role=operator]','Logs into /admin/ for their tenant; read-only KB (403 on upload/delete), monitors tenant KPIs & customer conversations.'),
+    N('box','gx',[40,295,300,155],'Tenant Host Applications','[Software Systems: Shop, Bank, Clinic]','Multi-route portals (/shop, /bank, /clinic): embed Chatix widget, mint per-tenant Host JWTs, expose read-only domain REST APIs.'),
+    N('box','bx',[440,285,360,175],'Chatix AI Support Desk','[Software System — Multi-Tenant]','Shared-schema (tenant_id) text & voice support: dynamic tenant branding & prompts, isolated pgvector RAG, domain tool routing, Staff RBAC (/admin/).'),
+    N('box','gx',[460,555,320,130],'Custom AI API','[External AI / Mock Mode]','OpenAI-compatible LLM streaming, embeddings, reranker, Whisper STT, and TTS synthesis.')
   ],
-  edges: [['M750 180V260'], ['M340 290H610'], ['M610 360H340'], ['M750 390V500']],
+  edges: [
+    ['M250 185V240H530V285'],
+    ['M600 185V285'],
+    ['M950 185V240H710V285'],
+    ['M340 335H440'],
+    ['M440 410H340'],
+    ['M620 460V555']
+  ],
   labels: [
-    [750,220,'Chats, sends voice notes,','plays TTS [HTTPS]'],
-    [475,290,'Embeds widget,','signed JWT [HTTPS]'],
-    [475,360,'Reads orders','(read-only) [REST]'],
-    [750,445,'LLM, embeddings, rerank,','STT, TTS [HTTPS/API]']
+    [390,225,'Text, voice notes, TTS [HTTPS + SSE]'],
+    [600,235,'KB upload/delete, metrics [HTTPS]'],
+    [835,225,'Read-only chats & KPIs [HTTPS]'],
+    [390,315,'Embeds loader.js +','per-tenant JWT'],
+    [390,432,'Read-only orders, bank,','clinic APIs [REST]'],
+    [620,508,'LLM, embeddings, rerank,','STT, TTS [HTTPS/API]']
   ]
 });
 
-/* ---------- C2 ---------- */
+/* ---------- C2: Container ---------- */
 draw('c2', {
-  boundary: {r:[260,200,910,670], title:'AI Customer Support', sub:'[Software System]'},
+  boundary: {r:[250,210,1060,695], title:'Chatix Multi-Tenant AI Support Desk', sub:'[3 Docker Containers: nginx · backend (--workers 1) · postgres (pgvector) + /data/media volume]'},
   nodes: [
-    N('person','bx',[410,10,240,150],'Client','[Person]','Asks questions by text or voice note.'),
-    N('box','gx',[10,265,220,130],'Host Application','[Software System, External]','Demo Shop: embeds widget, issues signed Host JWT, read-only Orders REST API.'),
-    N('box','bx',[400,260,260,150],'Customer Widget','[Container: React, TypeScript, loader.js]','Embedded in Host Application via iframe + postMessage; text chat, voice-note recording (MediaRecorder) & TTS audio playback.'),
-    N('box','bx',[890,260,260,150],'Reverse Proxy','[Container: Nginx]','Serves /widget/* static SPA, proxies /api/* (REST, SSE, audio upload/stream).'),
-    N('box','bx',[890,470,260,170],'Backend API','[Container: Python, FastAPI]','Host JWT auth, REST messages/voice/TTS, SSE, media streaming; in-process LangGraph agent, read-only tools, RAG, STT/TTS.'),
-    N('cyl','cy',[890,720,260,135],'PostgreSQL + pgvector','[Container]','Conversations, messages, event_log, LangGraph checkpoints, FTS & vectors.'),
-    N('cyl','cy',[400,650,260,110],'Media Storage','[Docker Volume]','Uploaded voice notes (.webm) and cached TTS audio (.mp3).'),
-    N('box','gx',[400,950,260,110],'Custom AI API','[External AI]','LLM, embeddings, reranking, STT, TTS.')
+    N('person','bx',[340,15,260,150],'Client','[Person]','Visits /shop, /bank, or /clinic and chats via Chatix widget.'),
+    N('person','bx',[880,15,270,150],'Staff (Admin / Operator)','[Person: Tenant-Scoped]','Uses /admin/ portal with STAFF_JWT_SECRET RBAC.'),
+    N('box','gx',[15,265,215,155],'Host Storefronts','[SPA: /shop, /bank, /clinic]','Demo Shop, Bank & Clinic portals; mint per-tenant JWT via /api/host/token and pass via postMessage.'),
+    N('box','bx',[290,265,270,155],'Customer Widget (Chatix)','[Container: React, TS, loader.js]','Dynamic tenant-config branding, fetch-SSE stream, idempotent retry, MediaRecorder (.webm) & Blob TTS.'),
+    N('box','bx',[610,265,260,155],'Reverse Proxy','[Container: Nginx 1.27]','Serves /, /shop, /bank, /clinic, /widget/*, /admin/*; proxies /api/* (15M) and unbuffered /api/client/stream.'),
+    N('box','bx',[920,265,260,155],'Staff Portal (/admin/)','[Container: React, TS, Tailwind]','1-click tenant staff login, Overview metrics, Admin KB upload/delete, Operator read-only KB & chat viewer.'),
+    N('box','bx',[560,490,360,180],'Backend API','[Container: Python 3.12, FastAPI --workers 1]','Per-tenant Widget JWT & Staff RBAC auth, /api/client/*, /api/admin/*, /api/host/*, in-process SSE broadcaster, LangGraph agent, RAG, STT/TTS.'),
+    N('cyl','cy',[980,720,290,155],'PostgreSQL + pgvector','[Container: pgvector:pg16]','tenants, staff_users, conversations (tenant_id, control_mode), messages, event_log, kb_documents, kb_chunks, checkpoints.'),
+    N('cyl','cy',[300,730,250,130],'Media Storage','[Docker Volume: /data/media]','Voice notes (/voice/*.webm) and cached TTS audio (/tts/*.mp3) with HTTP Range.'),
+    N('box','gx',[580,945,320,115],'Custom AI API','[External AI / Local Mock]','Chat LLM, embeddings, reranker, STT, TTS.')
   ],
   edges: [
-    ['M530 160V260'], ['M230 330H400'], ['M890 305H660'], ['M660 360H890'], ['M1020 410V470'],
-    ['M1020 640V720'], ['M890 520H120V395'], ['M890 580H775V705H660'], ['M890 620H850V1005H660']
+    ['M470 165V265'],
+    ['M1015 165V265'],
+    ['M230 340H290'],
+    ['M560 325H610'],
+    ['M920 325H870'],
+    ['M740 420V490'],
+    ['M920 580H1125V720'],
+    ['M560 580H425V730'],
+    ['M560 535H122V420'],
+    ['M740 670V945']
   ],
   labels: [
-    [530,236,'Uses chat widget [HTTPS]'],
-    [328,330,'Embeds widget,','signed JWT [HTTPS]'],
-    [775,305,'Serves SPA assets','[HTTPS]'],
-    [775,360,'REST + fetch-SSE','[HTTPS]'],
-    [1020,440,'Proxies /api/*','REST + SSE [HTTP]'],
-    [1020,680,'Reads and writes [SQL]'],
-    [575,520,'Reads orders (read-only)','[HTTPS/REST]'],
-    [775,642,'Uploads & streams','audio [FS]'],
-    [850,900,'LLM, embeddings,','rerank, STT, TTS','[HTTPS/API]']
+    [470,215,'Uses Chatix widget [HTTPS]'],
+    [1015,215,'Uses /admin/ SPA [HTTPS]'],
+    [260,300,'postMessage','tenant JWT'],
+    [585,295,'REST +','fetch-SSE'],
+    [895,295,'/api/admin/*','Bearer JWT'],
+    [740,455,'Proxies /api/* (SSE buffering off) [HTTP]'],
+    [1045,560,'Async SQLAlchemy + pgvector [SQL]'],
+    [455,560,'Reads/writes .webm & .mp3 [FS]'],
+    [330,518,'Read-only /orders, /bank/accounts,','/clinic/appointments [REST]'],
+    [740,810,'LLM, embeddings, rerank, STT, TTS [HTTPS]']
   ]
 });
 
-/* ---------- C3: Backend API ---------- */
+/* ---------- C3: Component (Backend API) ---------- */
 draw('c3b', {
-  boundary: {r:[200,170,880,780], title:'Backend API', sub:'[Container: Python, FastAPI]'},
+  boundary: {r:[195,145,985,840], title:'Backend API', sub:'[Container: Python, FastAPI (--workers 1)]'},
   nodes: [
-    N('box','bx',[440,20,260,95],'Reverse Proxy','[Container: Nginx]','Proxies /api/* (REST, SSE, audio).'),
-    N('box','bx',[430,215,280,115],'Auth (Host JWT)','[Component]','Verifies WIDGET_JWT_SECRET for /api/client/*, extracts customer_id, fetch-SSE Bearer auth.'),
-    N('box','bx',[400,405,340,120],'API Routes','[Component]','Messages (UUID idempotency), history, SSE with Last-Event-ID replay, voice-note upload, TTS requests, audio streaming.'),
-    N('box','bx',[400,590,340,120],'Agent Service','[Component: LangGraph]','Runs each turn as an async task: triage, RAG + read-only tool loop, honest refusal / support contact, checkpoints.'),
-    N('box','bx',[810,470,230,150],'Voice Pipeline','[Component]','STT for voice notes, on-demand TTS; reads/writes audio in Media Storage.'),
-    N('box','bx',[250,790,220,110],'Retrieval','[Component]','FTS + vector search with filters (category, product_line), reranking.'),
-    N('box','bx',[520,790,190,125],'Tool Layer','[Component]','Read-only Host REST tools, strict Pydantic validation (customer_id from JWT).'),
-    N('box','bx',[780,790,200,110],'Provider Adapters','[Component]','LLM, embeddings, reranker, STT and TTS behind one mockable interface.'),
-    N('cyl','cy',[10,400,170,330],'PostgreSQL + pgvector','[Container]','Conversations, messages, event_log, checkpoints, FTS & vectors.'),
-    N('cyl','cy',[1140,490,160,130],'Media Storage','[Docker Volume]','Voice notes (.webm), TTS audio (.mp3).'),
-    N('box','gx',[520,1010,190,100],'Host Application','[Software System, External]','Demo Shop: read-only Orders REST API.'),
-    N('box','gx',[790,1010,260,100],'Custom AI API','[External AI]','LLM, embeddings, rerank, STT, TTS.')
+    N('box','bx',[540,15,300,90],'Reverse Proxy','[Container: Nginx]','Forwards /api/client/*, /api/admin/*, /api/host/* & unbuffered SSE.'),
+
+    N('box','bx',[235,195,285,125],'Tenant & Staff Auth','[Component: auth.py, admin.py]','Verifies per-tenant widget_jwt_secret (CustomerContext) and STAFF_JWT_SECRET (require_staff / require_admin 403).'),
+    N('box','bx',[555,195,300,125],'Client Routes (/api/client/*)','[Component: routes/client.py]','tenant-config, history (latest 100), UUID-idempotent messages, SSE stream, voice, TTS, Range media, control_mode check.'),
+    N('box','bx',[885,195,270,125],'Admin Routes (/api/admin/*)','[Component: api/admin.py]','PBKDF2 staff login, tenant metrics, read-only conversations, KB list (staff) & KB upload/delete (admin-only).'),
+
+    N('box','bx',[235,390,260,130],'SSE Broadcaster','[Component: sse.py]','In-process asyncio.Queue fan-out per conversation_id + monotonic event_log Last-Event-ID replay.'),
+    N('box','bx',[535,390,320,140],'Agent Service','[Component: agent/graph.py (LangGraph)]','Per-conversation asyncio.Lock; triage -> parallel gather_context -> respond using dynamic tenant.system_prompt.'),
+    N('box','bx',[890,390,265,130],'KB Ingestion & Seeder','[Component: kb/ingest.py, seed_all.py]','Markdown section chunking, SHA-256 dedup, batch embeddings & FTS upsert scoped to tenant_id.'),
+
+    N('box','bx',[235,600,260,130],'Hybrid Retriever','[Component: rag/retriever.py]','Strict WHERE tenant_id = :tid on pgvector HNSW + FTS -> Reciprocal Rank Fusion -> Reranker fallback.'),
+    N('box','bx',[535,600,320,130],'Domain Tool Router','[Component: tools/domain.py]','Routes by (tenant_slug, customer_id) from RunnableConfig: shop->orders, bank->accounts, clinic->appointments.'),
+    N('box','bx',[890,600,265,130],'Voice Pipeline','[Component: voice/pipeline.py]','Saves .webm voice notes, runs STT, cleans text and caches on-demand .mp3 TTS files.'),
+
+    N('box','bx',[535,810,320,115],'AI Provider Adapters','[Component: adapters/custom.py & mock.py]','Unified async interface for structured triage, chat streaming, embeddings, reranking, STT, and TTS.'),
+
+    N('cyl','cy',[10,360,165,370],'PostgreSQL + pgvector','[Container]','tenants, staff_users, conversations, messages, event_log, kb_documents, kb_chunks, checkpoints.'),
+    N('cyl','cy',[1215,595,170,140],'Media Storage','[Docker Volume]','/data/media/voice/*.webm & /tts/*.mp3.'),
+    N('box','gx',[250,1040,320,110],'Host Domain APIs (/api/host/*)','[Demo Shop, Bank, Clinic]','/orders, /bank/accounts, /clinic/appointments protected by X-Host-Service-Key.'),
+    N('box','gx',[620,1040,320,110],'Custom AI API','[External AI]','LLM, embeddings, reranker, STT, TTS.')
   ],
   edges: [
-    ['M570 115V215'], ['M570 330V405'], ['M570 525V590'],
-    ['M400 465H180'], ['M400 650H180'], ['M250 845H95V730'],
-    ['M740 490H810'], ['M810 600H740'],
-    ['M450 710V790'], ['M600 710V790'], ['M725 710V750H850V790'],
-    ['M930 620V790'], ['M1040 545H1140'], ['M740 435H1220V490'],
-    ['M615 915V1010'], ['M880 900V1010']
+    ['M690 105V165H378V195'],
+    ['M690 105V195'],
+    ['M690 105V165H1020V195'],
+    ['M520 258H555'],
+    ['M378 320V342H945V320'],
+    ['M650 320V390'],
+    ['M580 320V362H365V390'],
+    ['M1020 320V390'],
+    ['M830 320V362H872V645H890'],
+    ['M535 455H495'],
+    ['M610 530V600'],
+    ['M720 530V600'],
+    ['M365 730V868H535'],
+    ['M855 485H872V840H855'],
+    ['M1022 520V565H872V840H855'],
+    ['M1022 730V868H855'],
+    ['M235 455H175'],
+    ['M235 665H175'],
+    ['M890 420H872V375H175'],
+    ['M1155 665H1215'],
+    ['M695 730V775H410V1040'],
+    ['M695 925V1040']
   ],
   labels: [
-    [570,165,'REST + SSE + audio [HTTP]'],
-    [570,368,'Verified customer_id'],
-    [570,557,'Runs agent turn'],
-    [290,465,'Messages, event_log','[SQL]'],
-    [290,650,'Checkpoints','[SQL]'],
-    [172,845,'FTS + vectors','[SQL]'],
-    [775,490,'STT / TTS'],
-    [775,600,'Transcript'],
-    [450,750,'RAG search'],
-    [600,750,'Validated','read-only calls'],
-    [790,750,'LLM, embeddings,','rerank'],
-    [930,705,'STT / TTS','calls'],
-    [1090,545,'Reads voice /','writes TTS [FS]'],
-    [980,435,'Streams audio [FS]'],
-    [615,962,'Reads orders','(read-only)','[HTTPS/REST]'],
-    [880,955,'LLM, embeddings, rerank,','STT, TTS [HTTPS/API]']
+    [690,132,'HTTP REST + SSE'],
+    [538,242,'Verified ctx'],
+    [650,355,'Async agent turn'],
+    [455,362,'SSE stream & replay'],
+    [1020,355,'Live KB upload'],
+    [945,565,'Embeds chunks'],
+    [515,438,'Publishes'],
+    [610,565,'Tenant RAG'],
+    [720,565,'Tenant tool'],
+    [940,868,'STT / TTS'],
+    [205,438,'event_log [SQL]'],
+    [205,648,'pgvector + FTS'],
+    [1185,645,'Audio [FS]'],
+    [410,990,'X-Host-Service-Key [REST]'],
+    [695,985,'LLM, embed, rerank, STT, TTS']
   ]
 });
 }

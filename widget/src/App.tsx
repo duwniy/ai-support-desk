@@ -6,7 +6,7 @@ import { useChat } from './hooks/useChat';
 import { useHostAuth } from './hooks/useHostAuth';
 
 export function App() {
-  const { token, customer, authResolved, authError, requestRefresh } = useHostAuth();
+  const { token, customer, tenantConfig, authResolved, authError, requestRefresh } = useHostAuth();
   const {
     messages,
     isLoadingHistory,
@@ -28,7 +28,12 @@ export function App() {
 
   return (
     <div className="flex h-screen flex-col bg-white">
-      <ChatHeader customer={customer} sseStatus={sseStatus} isAuthLocked={isAuthLocked} />
+      <ChatHeader
+        customer={customer}
+        tenantConfig={tenantConfig}
+        sseStatus={sseStatus}
+        isAuthLocked={isAuthLocked}
+      />
 
       {!isAuthLocked && (authError || error) && (
         <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">
@@ -38,22 +43,36 @@ export function App() {
 
       {isAuthLocked ? (
         <div className="flex flex-1 flex-col items-center justify-center bg-white px-6 text-center">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F3F0FF] text-[#6240F5]">
+          <div
+            style={{
+              backgroundColor: `${tenantConfig.brand_color}15`,
+              color: tenantConfig.brand_color,
+            }}
+            className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
+          >
             <Lock className="h-6 w-6" />
           </div>
           <h2 className="text-[16px] font-semibold text-[#171717]">
-            Войдите, чтобы написать в поддержку
+            Войдите, чтобы написать в {tenantConfig.name}
           </h2>
           <p className="mt-2 max-w-[280px] text-[13px] leading-relaxed text-[#737373]">
-            Чат, заказы и голосовые сообщения доступны только авторизованным клиентам.
+            Чат поддержки, персональные данные и голосовые сообщения доступны только после входа.
           </p>
-          <span className="mt-3 rounded-full border border-[#E6E0FF] bg-[#F3F0FF] px-3 py-0.5 font-mono text-[11px] font-medium text-[#5536D9]">
+          <span
+            style={{
+              backgroundColor: `${tenantConfig.brand_color}12`,
+              borderColor: `${tenantConfig.brand_color}30`,
+              color: tenantConfig.brand_color,
+            }}
+            className="mt-3 rounded-full border px-3 py-0.5 font-mono text-[11px] font-medium"
+          >
             HTTP 401 Unauthorized
           </span>
           <button
             type="button"
             onClick={handleOpenHostLogin}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#6240F5] px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#5536D9]"
+            style={{ backgroundColor: tenantConfig.brand_color }}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:opacity-95"
           >
             <LogIn className="h-4 w-4" />
             <span>Войти в аккаунт</span>
@@ -63,6 +82,7 @@ export function App() {
         <>
           <MessageList
             messages={messages}
+            tenantConfig={tenantConfig}
             isLoadingHistory={isLoadingHistory}
             statusLabel={statusLabel}
             fetchAuthenticatedBlobUrl={fetchAuthenticatedBlobUrl}
@@ -72,6 +92,7 @@ export function App() {
 
           <ChatInput
             disabled={!token || isStreaming}
+            brandColor={tenantConfig.brand_color}
             onSendText={sendTextMessage}
             onSendVoice={sendVoiceMessage}
           />

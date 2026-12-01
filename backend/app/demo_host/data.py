@@ -264,3 +264,151 @@ MOCK_ORDERS: dict[str, list[dict[str, Any]]] = {
         },
     ],
 }
+
+MOCK_BANK_CUSTOMERS: dict[str, dict[str, str]] = {
+    "bank_cust_1": {"id": "bank_cust_1", "name": "Азиз Рахимов"},
+    "bank_cust_2": {"id": "bank_cust_2", "name": "Нигора Усманова"},
+}
+
+MOCK_BANK_ACCOUNTS: dict[str, dict[str, Any]] = {
+    "bank_cust_1": {
+        "customer_id": "bank_cust_1",
+        "customer_name": "Азиз Рахимов",
+        "cards": [
+            {
+                "card_id": "CARD-901",
+                "type": "Humo Classic",
+                "masked_pan": "9860 •••• •••• 4412",
+                "currency": "UZS",
+                "balance": 4_850_000,
+                "status": "active",
+                "daily_limit_uzs": 50_000_000,
+            },
+            {
+                "card_id": "CARD-902",
+                "type": "Visa Platinum",
+                "masked_pan": "4278 •••• •••• 8809",
+                "currency": "USD",
+                "balance": 1_240.50,
+                "status": "active",
+                "cashback_categories": ["АЗС", "Супермаркеты", "Кафе"],
+            },
+        ],
+        "deposits": [
+            {
+                "deposit_id": "DEP-301",
+                "name": "Максимум Онлайн",
+                "rate_percent": 22.0,
+                "balance_uzs": 15_000_000,
+                "maturity_date": "2027-08-15",
+            }
+        ],
+        "recent_transactions": [
+            {"tx_id": "TX-7781", "date": "2026-12-01", "merchant": "Korzinka.uz", "amount": -385_000, "currency": "UZS", "status": "completed"},
+            {"tx_id": "TX-7774", "date": "2026-11-29", "merchant": "P2P Transfer to 8600••1920", "amount": -1_200_000, "currency": "UZS", "status": "completed"},
+            {"tx_id": "TX-7760", "date": "2026-11-28", "merchant": "Booking.com", "amount": -145.00, "currency": "USD", "status": "pending_hold"},
+        ],
+    },
+    "bank_cust_2": {
+        "customer_id": "bank_cust_2",
+        "customer_name": "Нигора Усманова",
+        "cards": [
+            {
+                "card_id": "CARD-950",
+                "type": "Uzcard Duo",
+                "masked_pan": "8600 •••• •••• 1034",
+                "currency": "UZS",
+                "balance": 2_190_000,
+                "status": "active",
+                "daily_limit_uzs": 25_000_000,
+            },
+            {
+                "card_id": "CARD-955",
+                "type": "Visa Classic",
+                "masked_pan": "4187 •••• •••• 5521",
+                "currency": "USD",
+                "balance": 85.00,
+                "status": "frozen_by_client",
+            },
+        ],
+        "deposits": [],
+        "recent_transactions": [
+            {"tx_id": "TX-8102", "date": "2026-11-30", "merchant": "Yandex Go", "amount": -42_000, "currency": "UZS", "status": "completed"},
+            {"tx_id": "TX-8099", "date": "2026-11-27", "merchant": "Cashback Payout", "amount": 115_000, "currency": "UZS", "status": "completed"},
+        ],
+    },
+}
+
+MOCK_CLINIC_CUSTOMERS: dict[str, dict[str, str]] = {
+    "clinic_cust_1": {"id": "clinic_cust_1", "name": "Камола Саидова"},
+    "clinic_cust_2": {"id": "clinic_cust_2", "name": "Рустам Ибрагимов"},
+}
+
+MOCK_CLINIC_APPOINTMENTS: dict[str, dict[str, Any]] = {
+    "clinic_cust_1": {
+        "customer_id": "clinic_cust_1",
+        "patient_name": "Камола Саидова",
+        "upcoming_appointments": [
+            {
+                "appointment_id": "APT-501",
+                "date": "2026-12-03",
+                "time": "10:30",
+                "specialty": "Кардиолог",
+                "doctor": "д-р Алишер Каримов",
+                "branch": "Филиал «Центральный» (ул. Тараса Шевченко, 28)",
+                "status": "confirmed",
+                "payment": "Оплачено (220 000 сум)",
+            },
+            {
+                "appointment_id": "APT-509",
+                "date": "2026-12-06",
+                "time": "09:00",
+                "specialty": "УЗИ брюшной полости",
+                "doctor": "д-р Лола Юсупова",
+                "branch": "Филиал «Центральный» (ул. Тараса Шевченко, 28)",
+                "status": "confirmed",
+                "preparation_note": "Строго натощак (6–8 часов без еды и воды)",
+            },
+        ],
+        "lab_results": [
+            {
+                "lab_id": "LAB-9901",
+                "test_name": "Общий анализ крови + Ферритин",
+                "collected_date": "2026-11-30",
+                "status": "ready",
+                "available_in_portal": True,
+            },
+            {
+                "lab_id": "LAB-9904",
+                "test_name": "Гормональная панель (ТТГ, Т4 свободный)",
+                "collected_date": "2026-12-01",
+                "status": "in_progress",
+                "expected_ready": "2026-12-02 14:00",
+            },
+        ],
+    },
+    "clinic_cust_2": {
+        "customer_id": "clinic_cust_2",
+        "patient_name": "Рустам Ибрагимов",
+        "upcoming_appointments": [
+            {
+                "appointment_id": "APT-612",
+                "date": "2026-12-04",
+                "time": "15:00",
+                "specialty": "Терапевт (по полису ДМС Gross Insurance)",
+                "doctor": "д-р Тимур Назаров",
+                "branch": "Филиал «Юнусабад» (пр-т Амира Темура, 95)",
+                "status": "confirmed",
+            }
+        ],
+        "lab_results": [
+            {
+                "lab_id": "LAB-9840",
+                "test_name": "Липидный профиль и глюкоза",
+                "collected_date": "2026-11-28",
+                "status": "ready",
+                "available_in_portal": True,
+            }
+        ],
+    },
+}

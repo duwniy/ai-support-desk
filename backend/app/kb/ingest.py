@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import AIProvider
 from app.models import KBChunk, KBDocument
+from app.tenants import SHOP_TENANT_ID
 
 CHUNK_TARGET_CHARS = 600
 CHUNK_OVERLAP_CHARS = 100
@@ -143,19 +144,24 @@ async def upsert_parsed_document(
     doc: ParsedDocument,
     ai_provider: AIProvider,
     *,
+    tenant_id: uuid.UUID = SHOP_TENANT_ID,
     skip_if_unchanged: bool = True,
     manage_transaction: bool = True,
 ) -> dict[str, Any]:
-    """Chunk, embed, and upsert a ParsedDocument into kb_documents + kb_chunks."""
+    """Chunk, embed, and upsert a ParsedDocument into kb_documents + kb_chunks scoped to tenant_id."""
     if skip_if_unchanged:
         existing = await session.execute(
-            select(KBDocument.id, KBDocument.content_hash).where(KBDocument.slug == doc.slug)
+            select(KBDocument.id, KBDocument.content_hash).where(
+                KBDocument.tenant_id == tenant_id,
+                KBDocument.slug == doc.slug,
+            )
         )
         row = existing.first()
         if row is not None and row.content_hash == doc.content_hash:
             return {
                 "status": "skipped",
                 "id": str(row.id),
+                "tenant_id": str(tenant_id),
                 "slug": doc.slug,
                 "title": doc.title,
                 "category": doc.category,
@@ -171,6 +177,7 @@ async def upsert_parsed_document(
             pg_insert(KBDocument)
             .values(
                 id=uuid.uuid4(),
+                tenant_id=tenant_id,
                 slug=doc.slug,
                 title=doc.title,
                 category=doc.category,
@@ -178,7 +185,7 @@ async def upsert_parsed_document(
                 content_hash=doc.content_hash,
             )
             .on_conflict_do_update(
-                index_elements=[KBDocument.slug],
+                index_elements=[KBDocument.tenant_id, KBDocument.slug],
                 set_={
                     "title": doc.title,
                     "category": doc.category,
@@ -197,6 +204,7 @@ async def upsert_parsed_document(
             session.add(
                 KBChunk(
                     id=uuid.uuid4(),
+                    tenant_id=tenant_id,
                     document_id=doc_id,
                     chunk_index=chunk.chunk_index,
                     content=chunk.content,
@@ -222,6 +230,7 @@ async def upsert_parsed_document(
     return {
         "status": "seeded",
         "id": str(doc_id),
+        "tenant_id": str(tenant_id),
         "slug": doc.slug,
         "title": doc.title,
         "category": doc.category,
@@ -238,8 +247,9 @@ async def ingest_kb_document(
     content: str,
     category: str = "general",
     product_line: str = "general",
+    tenant_id: uuid.UUID = SHOP_TENANT_ID,
 ) -> dict[str, Any]:
-    """Reusable KB ingestion helper for API uploads and CLI seeding."""
+    """Reusable tenant-scoped KB ingestion helper for API uploads and CLI seeding."""
     doc = parse_kb_text(
         slug=slug,
         raw_text=content,
@@ -251,6 +261,7 @@ async def ingest_kb_document(
         db,
         doc,
         ai_provider,
+        tenant_id=tenant_id,
         skip_if_unchanged=False,
         manage_transaction=False,
     )

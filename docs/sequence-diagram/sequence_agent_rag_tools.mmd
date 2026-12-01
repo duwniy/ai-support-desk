@@ -4,62 +4,62 @@ sequenceDiagram
     autonumber
 
     participant Agent as Agent Service (LangGraph)
-    participant RAG as Retrieval & Tool Layer
+    participant RAG as HybridRetriever (rag/retriever.py)
+    participant Tools as Domain Tool Router (tools/domain.py)
     participant DB as PostgreSQL + pgvector
-    participant AI as Custom AI API
-    participant Host as Host Application (Demo Shop)
+    participant AI as AI Provider (Custom API / Mock)
+    participant Host as Host Domain API (/api/host/*)
 
-    Note over Agent,RAG: Agent turn execution
+    Note over Agent: Acquire conversation_locks and read RunnableConfig (tenant_id, tenant_slug, customer_id)
 
-    Agent->>Agent: Execute triage
-    Agent->>RAG: Request policies and orders
+    Agent->>AI: chat_structured(TRIAGE_SYSTEM_PROMPT, TriageResult)
+    AI-->>Agent: {intent, filters, order_id}
 
-    Note over RAG,AI: Hybrid RAG retrieval
-
-    RAG->>AI: Generate query embedding
-    AI-->>RAG: Return query vector
-
-    par Vector similarity search
-        RAG->>DB: Execute pgvector query
-        DB-->>RAG: Return vector candidates
-    and Full text search
-        RAG->>DB: Execute FTS query
-        DB-->>RAG: Return keyword candidates
+    alt intent in ("policy_qa", "order_lookup", "combined")
+        par Tenant-Isolated Hybrid RAG (policy_qa / combined)
+            Agent->>RAG: retrieve(query, filters, tenant_id)
+            RAG->>AI: embed([query])
+            AI-->>RAG: query vector (EMBEDDING_DIM)
+            RAG->>DB: pgvector cosine + FTS WHERE tenant_id = tid
+            DB-->>RAG: Tenant-scoped vector & FTS rows
+            RAG->>RAG: Reciprocal Rank Fusion (RRF)
+            RAG->>AI: rerank(query, candidates) (3s timeout)
+            alt Reranker succeeds
+                AI-->>RAG: Top-K reranked chunks
+            else Timeout / error
+                Note over RAG: Fallback to RRF Top-K
+            end
+            RAG-->>Agent: RetrievedChunk[] (strictly current tenant)
+        and Tenant-Routed Read-Only Domain Lookup (order_lookup / combined)
+            Agent->>Tools: lookup_domain_data_from_config(config, order_id)
+            Note right of Tools: customer_id & tenant_slug strictly from RunnableConfig
+            alt tenant_slug == "shop"
+                Tools->>Host: GET /api/host/orders?customer_id=... (X-Host-Service-Key)
+                Host-->>Tools: Authorized Shop orders
+            else tenant_slug == "bank"
+                Tools->>Host: GET /api/host/bank/accounts?customer_id=... (X-Host-Service-Key)
+                Host-->>Tools: Cards, balances, deposits, transactions
+            else tenant_slug == "clinic"
+                Tools->>Host: GET /api/host/clinic/appointments?customer_id=... (X-Host-Service-Key)
+                Host-->>Tools: Upcoming doctor visits & lab test readiness
+            end
+            Tools-->>Agent: Formatted read-only domain facts
+        end
+    else intent == "greeting"
+        Note over Agent: Fast-path: skip RAG and domain tools
     end
 
-    RAG->>RAG: Merge candidates using RRF
-    RAG->>AI: Rerank merged candidates
+    Note over Agent,AI: Grounded response with dynamic tenant.system_prompt
 
-    alt Reranker available
-        AI-->>RAG: Return ranked results
-    else Reranker timeout
-        Note over RAG: Fallback to RRF top-K
-    end
+    Agent->>Agent: Resolve tenant.system_prompt (shop / bank / clinic)
 
-    Note over Agent,Host: Read-only order lookup
-
-    Agent->>RAG: Invoke order lookup tool
-    Note right of RAG: Validate Pydantic schema
-    Note right of RAG: customer_id strictly from JWT
-    RAG->>Host: GET /api/host/orders
-    Note right of RAG: Authenticate using service key
-    Host-->>RAG: Return authorized order facts
-
-    RAG-->>Agent: Return retrieved context
-
-    Note over Agent,AI: Grounded answer generation
-
-    Agent->>AI: Send grounded prompt
-    Note right of Agent: Policy chunks and order facts
-
-    alt Grounded policy or order answer
-        AI-->>Agent: Stream grounded answer
-        Agent->>Agent: Attach policy citations
-        Agent->>Agent: Complete assistant message
-    else Out-of-policy or restricted mutation
-        AI-->>Agent: Identify unsupported request
-        Agent->>Agent: Prepare honest refusal
-        Note right of Agent: No fabricated rules or refunds
-        Note right of Agent: Include SUPPORT_CONTACT_EMAIL
-        Agent->>Agent: Set honest_refusal outcome
+    alt Greeting or verified context available
+        Agent->>AI: stream_chat([tenant.system_prompt, history, context, user_text])
+        AI-->>Agent: Stream answer tokens
+        Agent->>DB: Save EventLog(token, citations, message_done) + Message(outcome="answered")
+    else Refusal intent (unsupported_mutation / prompt_injection / out_of_scope) or empty context
+        Note right of Agent: prompt_injection omits raw user text from LLM prompt
+        Agent->>AI: stream_chat([tenant.system_prompt, refusal_instruction + support_contact])
+        AI-->>Agent: Stream polite refusal with support contact
+        Agent->>DB: Save EventLog(token, message_done) + Message(outcome="honest_refusal")
     end

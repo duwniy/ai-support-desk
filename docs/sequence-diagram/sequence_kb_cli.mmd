@@ -3,53 +3,61 @@
 sequenceDiagram
     autonumber
 
-    actor Admin as Developer / Admin
-    participant CLI as KB Seeder CLI
-    participant RAG as Retrieval & Tool Layer
-    participant AI as Custom AI API
+    actor Dev as Developer (CLI)
+    actor Staff as Tenant Staff (Admin / Operator)
+    participant AdminUI as Staff Portal (/admin/)
+    participant API as Admin API (/api/admin/*)
+    participant CLI as Multi-Tenant Seeder (seed_all.py)
+    participant Ingest as KB Ingestion (kb/ingest.py)
+    participant AI as AI Provider (Embeddings)
     participant DB as PostgreSQL + pgvector
 
-    Note over Admin,CLI: Local knowledge base seeding
+    Note over Dev,DB: Phase 1 — Idempotent CLI Seeding (Tenants, Staff RBAC, Knowledge Bases)
 
-    Admin->>CLI: docker compose exec
-    Note right of Admin: python -m app.cli.seed_kb
-    CLI->>CLI: Scan ./knowledge_base/
-    Note right of CLI: .md .txt .pdf .docx
+    Dev->>CLI: docker compose exec backend python -m app.cli.seed_all
+    CLI->>DB: Upsert 3 tenants (shop, bank, clinic) + secrets & system prompts
+    CLI->>DB: Upsert 6 staff_users (admin@*.uz, operator@*.uz with PBKDF2 hash)
 
-    loop Each discovered document
-        CLI->>CLI: Parse document content
-        CLI->>CLI: Extract frontmatter
-        Note right of CLI: title, category, product_line
-        CLI->>CLI: Calculate SHA-256 hash
-
-        CLI->>DB: Find document by slug
-        Note right of DB: Query kb_documents
-        DB-->>CLI: Return existing hash
-
-        alt Hash unchanged
-            CLI->>CLI: Skip document
-            Note right of CLI: Zero embedding API calls
-        else New or updated document
-            CLI->>RAG: Split text into chunks
-            Note right of RAG: Overlap and preserve headings
-            RAG-->>CLI: Return prepared chunks
-
-            CLI->>AI: Generate batch embeddings
-            AI-->>CLI: Return embedding vectors
-
-            CLI->>DB: BEGIN transaction
-            CLI->>DB: Upsert kb_documents
-            CLI->>DB: Delete stale kb_chunks
-            CLI->>DB: Batch insert new kb_chunks
-            Note right of DB: Populate search_tsv and embedding
-            CLI->>DB: COMMIT transaction
-            DB-->>CLI: Confirm transaction committed
+    loop Each tenant KB folder (knowledge_base/, bank/, clinic/)
+        CLI->>Ingest: ingest_kb_document(tenant_id, slug, content, category, product_line)
+        Ingest->>Ingest: Compute SHA-256 content_hash
+        Ingest->>DB: SELECT kb_documents WHERE tenant_id = :tid AND slug = :slug
+        alt Unchanged SHA-256 hash & chunks > 0
+            Ingest-->>CLI: status="skipped" (zero embedding calls)
+        else New or modified document
+            Ingest->>Ingest: Split Markdown sections with overlap
+            Ingest->>AI: embed(chunk_texts)
+            AI-->>Ingest: Embedding vectors (EMBEDDING_DIM)
+            Ingest->>DB: Upsert kb_documents + replace tenant kb_chunks (search_tsv + embedding)
+            Ingest-->>CLI: status="inserted" | "updated"
         end
     end
+    CLI-->>Dev: Print multi-tenant seed summary
 
-    Note over Admin,CLI: Seeding summary
+    Note over Staff,DB: Phase 2 — Live Staff Portal (/admin/) KB Management & RBAC
 
-    CLI->>CLI: Calculate ingestion statistics
-    Note right of CLI: inserted, updated, skipped
-    CLI-->>Admin: Print summary
-    CLI-->>Admin: Exit successfully
+    Staff->>AdminUI: Sign in at /admin/
+    AdminUI->>API: POST /api/admin/auth/login {email, password}
+    API->>DB: Verify staff_users PBKDF2 password + join tenants
+    API-->>AdminUI: Staff JWT (STAFF_JWT_SECRET: {sub, email, role, tenant_id, tenant_slug})
+
+    AdminUI->>API: GET /api/admin/kb/documents (Bearer Staff JWT)
+    API->>API: require_staff -> extract (role, tenant_id)
+    API->>DB: SELECT kb_documents WHERE tenant_id = staff.tenant_id
+    DB-->>AdminUI: Tenant-isolated KB document list
+
+    alt Staff has role == "admin" (Live Upload / Delete)
+        Staff->>AdminUI: Upload .md/.txt or click Delete
+        AdminUI->>API: POST /api/admin/kb/upload (multipart/form-data)
+        API->>API: require_admin (role == "admin")
+        API->>Ingest: ingest_kb_document(tenant_id=admin.tenant_id)
+        Ingest->>AI: embed(chunk_texts)
+        AI-->>Ingest: Embedding vectors
+        Ingest->>DB: Upsert kb_documents & kb_chunks for admin.tenant_id
+        API-->>AdminUI: 200 OK {id, slug, title, chunk_count}
+    else Staff has role == "operator"
+        Note over AdminUI,API: UI hides upload/delete controls; direct API mutation returns 403
+        AdminUI->>API: POST /api/admin/kb/upload or DELETE /api/admin/kb/documents/{id}
+        API->>API: require_admin rejects role == "operator"
+        API-->>AdminUI: 403 Forbidden ("Admin role required")
+    end

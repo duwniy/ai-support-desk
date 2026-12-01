@@ -34,6 +34,9 @@ class AgentState(TypedDict, total=False):
     """LangGraph state passed between triage, gather_context, and respond nodes."""
 
     conversation_id: str
+    tenant_id: str
+    tenant_slug: str
+    system_prompt: str
     customer_id: str
     assistant_message_id: str
     user_text: str

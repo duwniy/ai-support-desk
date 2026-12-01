@@ -4,84 +4,70 @@ sequenceDiagram
     autonumber
 
     actor Client
-    participant Widget as Customer Widget
-    participant Nginx as Reverse Proxy
-    participant API as Backend API
-    participant Voice as Voice Pipeline
-    participant AI as Custom AI API
-    participant FS as Media Storage
+    participant Widget as Chatix Widget
+    participant Nginx as Reverse Proxy (Nginx)
+    participant API as Backend API (/api/client/*)
+    participant Voice as Voice Pipeline (voice/pipeline.py)
+    participant AI as AI Provider (STT / TTS)
+    participant FS as Media Volume (/data/media)
     participant DB as PostgreSQL
-    participant Agent as Agent Service
+    participant Agent as Agent Service (LangGraph)
 
-    Note over Client,Widget: Voice note recording
+    Note over Client,Widget: Voice note recording & upload
 
-    Client->>Widget: Hold microphone button
-    Widget->>Widget: Start MediaRecorder
-    Note right of Widget: Record audio as .webm
+    Client->>Widget: Record voice note via MediaRecorder
+    Widget->>Widget: Finalize audio/webm Blob + UUID client_message_id
 
-    Client->>Widget: Release microphone button
-    Widget->>Widget: Finalize audio recording
+    Widget->>Nginx: POST /api/client/voice (multipart/form-data + Bearer JWT)
+    Nginx->>API: Forward upload (client_max_body_size 15M)
 
-    Widget->>Nginx: POST /api/client/voice
-    Note right of Widget: multipart/form-data
-    Note right of Widget: .webm and client_message_id
-    Nginx->>API: Forward voice upload
+    API->>API: Verify per-tenant JWT -> (tenant_id, customer_id)
+    API->>DB: Check client_message_id idempotency & resolve (tenant_id, customer_id) conversation
+    API->>Voice: save_voice_note(audio_bytes)
+    Voice->>FS: Write /data/media/voice/{uuid}.webm
+    FS-->>Voice: Stored relative path
 
-    API->>API: Verify JWT and customer_id
-    API->>Voice: Process uploaded audio
-    Voice->>FS: Write .webm voice note
-    FS-->>Voice: Return stored audio path
+    API->>Voice: transcribe_voice_note(audio_bytes)
+    Voice->>AI: transcribe(.webm)
+    AI-->>Voice: STT transcript text
+    Voice-->>API: Transcript
 
-    Voice->>AI: Send audio for STT
-    AI-->>Voice: Return transcript
-    Voice-->>API: Return transcript and path
+    API->>DB: Insert Message(role="user", input_mode="voice", content=transcript, voice_audio_path)
+    opt conversation.control_mode == "ai"
+        API->>Agent: asyncio.create_task(run_agent_turn_safe)
+    end
+    API-->>Nginx: 202 Accepted {message_id, transcript, voice_audio_url}
+    Nginx-->>Widget: Render voice bubble + stream AI reply via SSE
 
-    API->>DB: Save voice message
-    Note right of DB: input_mode=voice
-    Note right of DB: transcript and voice_audio_path
+    Note over Client,FS: On-demand TTS synthesis & caching
 
-    API->>Agent: asyncio.create_task
-    API-->>Nginx: Return 202 Accepted
-    Nginx-->>Widget: Confirm upload accepted
-
-    Note over Agent,Widget: Response delivered through chat SSE
-
-    Note over Client,FS: On-demand TTS playback
-
-    Client->>Widget: Click Listen button
-    Widget->>Nginx: POST message TTS endpoint
-    Note right of Widget: /api/client/messages/{id}/tts
+    Client->>Widget: Click Listen on assistant message
+    Widget->>Nginx: POST /api/client/messages/{id}/tts (Bearer JWT)
     Nginx->>API: Forward TTS request
 
-    API->>API: Verify JWT and message access
-    API->>Voice: Request speech generation
-    Voice->>FS: Check cached MP3 file
+    API->>DB: Verify message belongs to (tenant_id, customer_id) conversation
+    API->>Voice: get_or_create_tts(message)
+    Voice->>FS: Check /data/media/tts/{message_id}.mp3
 
-    alt Cache miss - first request
-        FS-->>Voice: Cached file not found
-        Voice->>AI: Request TTS generation
-        Note right of Voice: Assistant message text
-        AI-->>Voice: Return generated MP3
-        Voice->>FS: Save /tts/{message_id}.mp3
-        Voice->>DB: Update tts_audio_path
-        DB-->>Voice: Confirm metadata update
-    else Cache hit - subsequent request
-        FS-->>Voice: Return existing MP3
-        Note right of Voice: Skip AI generation
+    alt Cache miss (first playback)
+        FS-->>Voice: File not found
+        Voice->>Voice: clean_text_for_tts(content)
+        Voice->>AI: synthesize(cleaned_text)
+        AI-->>Voice: MP3 audio bytes
+        Voice->>FS: Write /data/media/tts/{message_id}.mp3
+        API->>DB: Update Message.tts_audio_path
+    else Cache hit (subsequent playback)
+        FS-->>Voice: Existing MP3 path (zero AI calls)
     end
 
-    Voice-->>API: Return audio path
-    API-->>Nginx: Return audio_url
-    Nginx-->>Widget: Deliver audio URL
+    API-->>Widget: 200 OK {tts_audio_url: "/api/client/media/tts/{id}.mp3"}
 
-    Note over Widget,Client: Audio playback
+    Note over Widget,FS: Authenticated Blob fetch with HTTP Range support
 
-    Widget->>Nginx: GET TTS media endpoint
-    Note right of Widget: HTTP Range support
+    Widget->>Nginx: GET /api/client/media/tts/{id}.mp3 (Bearer JWT, Range header)
     Nginx->>API: Forward media request
-    API->>API: Verify JWT and media access
-    API->>FS: Read cached MP3
-    FS-->>API: Return audio bytes
-    API-->>Nginx: Stream audio response
-    Nginx-->>Widget: Deliver audio stream
-    Widget->>Client: Play assistant audio
+    API->>DB: Verify media file ownership for (tenant_id, customer_id)
+    API->>FS: Read byte range from /data/media/tts/{id}.mp3
+    FS-->>API: Audio bytes
+    API-->>Widget: 200 OK / 206 Partial Content (Accept-Ranges: bytes)
+    Widget->>Client: Play audio via URL.createObjectURL(blob)
