@@ -1,4 +1,10 @@
-export type CustomerProfileMode = 'cust_101' | 'cust_102' | 'invalid';
+export type CustomerProfileMode =
+  | 'cust_101'
+  | 'cust_102'
+  | 'cust_103'
+  | 'cust_104'
+  | 'cust_105'
+  | 'invalid';
 
 interface CustomerSwitcherProps {
   mode: CustomerProfileMode;

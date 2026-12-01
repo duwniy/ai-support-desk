@@ -9,6 +9,7 @@ interface MessageListProps {
   statusLabel: string | null;
   fetchAuthenticatedBlobUrl: (url: string) => Promise<string>;
   requestTtsAudio: (messageId: string) => Promise<string>;
+  onRetryMessage: (clientMessageId: string) => Promise<void>;
 }
 
 export function MessageList({
@@ -17,6 +18,7 @@ export function MessageList({
   statusLabel,
   fetchAuthenticatedBlobUrl,
   requestTtsAudio,
+  onRetryMessage,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -26,17 +28,17 @@ export function MessageList({
 
   if (isLoadingHistory) {
     return (
-      <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+      <div className="flex flex-1 items-center justify-center bg-white text-[13px] text-[#737373]">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#6240F5]" />
         Loading conversation...
       </div>
     );
   }
 
   return (
-    <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+    <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden bg-white px-4 py-5">
       {messages.length === 0 && (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+        <div className="rounded-2xl border border-[#EAEAEA] bg-[#FAFAFB] px-4 py-5 text-center text-[13px] leading-relaxed text-[#737373]">
           Ask about shipping, returns, warranty, billing, or check your order status by text or voice.
         </div>
       )}
@@ -47,12 +49,13 @@ export function MessageList({
           message={msg}
           fetchAuthenticatedBlobUrl={fetchAuthenticatedBlobUrl}
           requestTtsAudio={requestTtsAudio}
+          onRetryMessage={onRetryMessage}
         />
       ))}
 
       {statusLabel && (
-        <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-          <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#E6E0FF] bg-[#F3F0FF] px-3 py-1 text-[12px] font-medium text-[#5536D9]">
+          <Loader2 className="h-3 w-3 animate-spin text-[#6240F5]" />
           <span>{statusLabel}</span>
         </div>
       )}

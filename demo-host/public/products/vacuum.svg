@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <ellipse cx="100" cy="170" rx="56" ry="10" fill="#E5E7EB"/>
+  <!-- Vacuum body -->
+  <rect x="44" y="92" width="96" height="62" rx="30" fill="#1F2937"/>
+  <rect x="58" y="102" width="54" height="34" rx="17" fill="#2563EB"/>
+  <circle cx="122" cy="142" r="24" fill="#111827" stroke="#9CA3AF" stroke-width="5"/>
+  <circle cx="122" cy="142" r="9" fill="#6347F5"/>
+  <!-- Hose & wand -->
+  <path d="M58 108 C32 95 36 44 74 44 C104 44 128 52 146 72" stroke="#374151" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <path d="M146 72 L166 146" stroke="#9CA3AF" stroke-width="7" stroke-linecap="round"/>
+  <rect x="148" y="144" width="34" height="12" rx="5" fill="#1F2937"/>
+</svg>

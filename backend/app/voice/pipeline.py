@@ -26,12 +26,20 @@ def ensure_media_dirs(media_root: str | None = None) -> Path:
     return root
 
 
-def strip_markdown_for_tts(text: str) -> str:
-    """Remove markdown formatting and citation brackets before TTS synthesis."""
+def clean_text_for_tts(text: str) -> str:
+    """Strip markdown markers, leading bullets, and inline citation brackets before TTS synthesis."""
+    # Remove inline source citations like [Returns & Refunds Policy — 30-Day Return Window]
     cleaned = re.sub(r"\[[^\]]+\]", "", text)
-    cleaned = re.sub(r"[#*_`~>]+", "", cleaned)
+    # Remove leading markdown list bullets (- , * ) and heading hashes (# )
+    cleaned = re.sub(r"(?m)^\s*(?:[-*]\s+|#+\s*)", "", cleaned)
+    # Remove inline markdown formatting markers (**, __, *, `, #, ~, >)
+    cleaned = re.sub(r"\*\*|__|[#*_`~>]+", "", cleaned)
+    # Collapse extra newlines and whitespace
     cleaned = re.sub(r"\s+", " ", cleaned)
     return cleaned.strip()
+
+
+strip_markdown_for_tts = clean_text_for_tts
 
 
 async def save_voice_note(audio_bytes: bytes, media_root: str | None = None) -> str:
@@ -76,7 +84,7 @@ async def get_or_create_tts(
     if message.tts_audio_path and abs_path.is_file():
         return f"/api/client/media/tts/{message.id}.mp3", True
 
-    clean_text = strip_markdown_for_tts(message.content)
+    clean_text = clean_text_for_tts(message.content)
     mp3_bytes = await ai_provider.synthesize(clean_text or message.content)
 
     async with aiofiles.open(abs_path, "wb") as f:

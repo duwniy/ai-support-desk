@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     HOST_SERVICE_KEY: str = "dev-host-service-key-change-in-prod"
     ALLOWED_ORIGINS: str = "http://localhost,http://localhost:80"
 
+    # Admin Auth (strictly isolated from Widget JWT)
+    ADMIN_EMAIL: str = "admin@demo.local"
+    ADMIN_PASSWORD: str = "admin123"
+    ADMIN_JWT_SECRET: str = "dev-admin-jwt-secret-change-me"
+
     # Storage & Support Fallback
     MEDIA_ROOT: str = "/data/media"
     SUPPORT_CONTACT_EMAIL: str = "support@demoshop.example"

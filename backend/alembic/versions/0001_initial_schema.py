@@ -12,6 +12,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
+from app.config import settings
+
 # revision identifiers, used by Alembic.
 revision: str = "0001_initial_schema"
 down_revision: Union[str, Sequence[str], None] = None
@@ -89,7 +91,7 @@ def upgrade() -> None:
         sa.Column("chunk_index", sa.Integer(), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("search_tsv", postgresql.TSVECTOR(), nullable=False),
-        sa.Column("embedding", pgvector.sqlalchemy.Vector(dim=1536), nullable=False),
+        sa.Column("embedding", pgvector.sqlalchemy.Vector(dim=settings.EMBEDDING_DIM), nullable=False),
         sa.Column("metadata", postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'{}'::jsonb"), nullable=False),
         sa.ForeignKeyConstraint(["document_id"], ["kb_documents.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),

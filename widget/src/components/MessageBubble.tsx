@@ -1,4 +1,5 @@
-import { AlertTriangle, Mic } from 'lucide-react';
+import { AlertCircle, Mic, RotateCcw } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
 import { ChatMessage } from '../types/chat';
 import { AudioPlayerButton } from './AudioPlayerButton';
 import { CitationPills } from './CitationPills';
@@ -7,12 +8,14 @@ interface MessageBubbleProps {
   message: ChatMessage;
   fetchAuthenticatedBlobUrl: (url: string) => Promise<string>;
   requestTtsAudio: (messageId: string) => Promise<string>;
+  onRetryMessage: (clientMessageId: string) => Promise<void>;
 }
 
 export function MessageBubble({
   message,
   fetchAuthenticatedBlobUrl,
   requestTtsAudio,
+  onRetryMessage,
 }: MessageBubbleProps) {
   const isUser = message.role === 'user';
   const isRefusal = message.outcome === 'honest_refusal';
@@ -21,37 +24,80 @@ export function MessageBubble({
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
       <div
-        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+        className={`max-w-[85%] break-words text-[14px] leading-[1.55] ${
           isUser
-            ? 'bg-blue-600 text-white'
+            ? 'rounded-[16px] rounded-br-[6px] bg-[#6240F5] px-4 py-2.5 text-white'
             : isRefusal
-            ? 'border border-amber-300 bg-amber-50 text-amber-950'
+            ? 'rounded-[16px] rounded-bl-[6px] border border-[#E6E0FF] bg-[#F8F7FF] px-4 py-3 text-[#202124]'
             : isError
-            ? 'border border-red-300 bg-red-50 text-red-900'
-            : 'border border-slate-200 bg-slate-100 text-slate-900'
+            ? 'rounded-[16px] rounded-bl-[6px] border border-red-200 bg-red-50 px-4 py-3 text-red-800'
+            : 'rounded-[16px] rounded-bl-[6px] bg-[#F5F5F7] px-4 py-3 text-[#202124]'
         }`}
       >
         {isUser && message.input_mode === 'voice' && (
-          <div className="mb-1 flex items-center gap-1 text-[11px] text-blue-100">
+          <div className="mb-1 flex items-center gap-1 text-[11px] font-medium text-white/80">
             <Mic className="h-3 w-3" />
             <span>Voice note</span>
           </div>
         )}
         {isRefusal && (
-          <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>Limited Action / Support Referral</span>
+          <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[#5536D9]">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>Human Support Referral</span>
           </div>
         )}
-        <div className="whitespace-pre-wrap break-words">
-          {message.content || (message.role === 'assistant' ? '...' : '')}
-        </div>
+
+        {isUser ? (
+          <div className="whitespace-pre-wrap break-words">{message.content}</div>
+        ) : !message.content ? (
+          <div className="text-[#737373]">...</div>
+        ) : (
+          <div className="break-words">
+            <ReactMarkdown
+              components={{
+                p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                ul: ({ children }) => (
+                  <ul className="mb-2 list-disc space-y-1 pl-5 last:mb-0">{children}</ul>
+                ),
+                ol: ({ children }) => (
+                  <ol className="mb-2 list-decimal space-y-1 pl-5 last:mb-0">{children}</ol>
+                ),
+                li: ({ children }) => <li className="leading-[1.5]">{children}</li>,
+                strong: ({ children }) => (
+                  <strong className="font-semibold text-[#171717]">{children}</strong>
+                ),
+                code: ({ children }) => (
+                  <code className="rounded bg-black/5 px-1 py-0.5 font-mono text-[12.5px]">
+                    {children}
+                  </code>
+                ),
+              }}
+            >
+              {message.content || ''}
+            </ReactMarkdown>
+          </div>
+        )}
       </div>
 
       {!isUser && message.citations.length > 0 && (
-        <div className="max-w-[85%]">
+        <div className="max-w-[90%]">
           <CitationPills citations={message.citations} />
         </div>
+      )}
+
+      {isUser && message.deliveryStatus === 'failed' && (
+        <button
+          type="button"
+          onClick={() => onRetryMessage(message.client_message_id)}
+          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:text-red-700 hover:underline"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Не доставлено · Повторить</span>
+        </button>
+      )}
+
+      {isUser && message.deliveryStatus === 'sending' && (
+        <span className="mt-1 text-[11px] text-[#737373]">Отправка...</span>
       )}
 
       {isUser && message.voice_audio_url && (

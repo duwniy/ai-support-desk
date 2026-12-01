@@ -71,16 +71,16 @@ export function AudioPlayerButton({
       type="button"
       onClick={handleToggle}
       disabled={isLoading}
-      className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      className="mt-1.5 inline-flex items-center gap-1.5 rounded-[10px] border border-[#EAEAEA] bg-white px-2.5 py-1 text-[12px] font-medium text-[#52525B] transition hover:bg-[#F5F5F7] hover:text-[#171717] disabled:opacity-50"
     >
       {isLoading ? (
-        <Loader2 className="h-3 w-3 animate-spin" />
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6240F5]" />
       ) : isPlaying ? (
-        <Pause className="h-3 w-3" />
+        <Pause className="h-3.5 w-3.5 text-[#6240F5]" />
       ) : (
-        <Volume2 className="h-3 w-3" />
+        <Volume2 className="h-3.5 w-3.5 text-[#737373]" />
       )}
-      <span>{isPlaying ? 'Pause' : audioUrl ? label : label}</span>
+      <span>{isPlaying ? 'Pause' : label}</span>
     </button>
   );
 }

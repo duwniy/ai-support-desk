@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app.agent.graph import build_support_graph
+from app.api.admin import router as admin_router
 from app.config import settings
 from app.demo_host.router import router as host_router
 from app.routes.client import router as client_router
@@ -42,6 +43,7 @@ app.add_middleware(
 
 app.include_router(client_router)
 app.include_router(host_router)
+app.include_router(admin_router)
 
 
 @app.get("/api/health")

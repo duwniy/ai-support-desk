@@ -14,6 +14,7 @@ export interface CitationItem {
 export type MessageRole = 'user' | 'assistant';
 export type InputMode = 'text' | 'voice';
 export type MessageOutcome = 'answered' | 'honest_refusal' | 'error' | null;
+export type DeliveryStatus = 'sending' | 'sent' | 'failed';
 
 export interface ChatMessage {
   id: string;
@@ -26,6 +27,7 @@ export interface ChatMessage {
   citations: CitationItem[];
   outcome: MessageOutcome;
   created_at: string | null;
+  deliveryStatus?: DeliveryStatus;
 }
 
 export interface HistoryResponse {

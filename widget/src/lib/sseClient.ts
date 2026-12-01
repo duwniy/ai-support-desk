@@ -34,9 +34,13 @@ export async function startSSEStream(options: SSEClientOptions): Promise<void> {
         headers['Last-Event-ID'] = String(lastEventId);
       }
 
-      const response = await fetch(options.url, {
+      const sep = options.url.includes('?') ? '&' : '?';
+      const streamUrl = `${options.url}${sep}_t=${Date.now()}`;
+
+      const response = await fetch(streamUrl, {
         method: 'GET',
         headers,
+        cache: 'no-store',
         signal: options.signal,
       });
 
@@ -55,7 +59,7 @@ export async function startSSEStream(options: SSEClientOptions): Promise<void> {
         const { value, done } = await reader.read();
         if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
         const parts = buffer.split('\n\n');
         buffer = parts.pop() ?? '';
 

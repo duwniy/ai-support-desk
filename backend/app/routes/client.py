@@ -32,6 +32,7 @@ from app.voice.pipeline import (
 router = APIRouter(prefix="/api/client", tags=["client"])
 
 _SAFE_MEDIA_FILENAME_RE = re.compile(r"^[a-zA-Z0-9_-]+\.(webm|mp3)$")
+HISTORY_LIMIT = 100
 
 
 class SendMessageRequest(BaseModel):
@@ -84,10 +85,10 @@ async def get_history(
     stmt = (
         select(Message)
         .where(Message.conversation_id == conv.id)
-        .order_by(Message.created_at.asc())
-        .limit(100)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(HISTORY_LIMIT)
     )
-    messages = (await session.execute(stmt)).scalars().all()
+    messages = list(reversed((await session.execute(stmt)).scalars().all()))
     return {
         "conversation_id": str(conv.id),
         "customer": {"id": customer.customer_id, "name": customer.customer_name or conv.customer_name},
@@ -203,24 +204,29 @@ async def post_message(
 @router.get("/stream")
 async def stream_events(
     customer: CustomerContext = Depends(get_current_customer),
-    session: AsyncSession = Depends(get_db),
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
     """Open an SSE stream for the customer's conversation with Last-Event-ID replay."""
-    conv = await _get_or_create_conversation(session, customer)
+    # Use a short-lived session so the DB connection is returned to the pool
+    # immediately before the long-lived StreamingResponse begins.
+    async with AsyncSessionLocal() as session:
+        conv = await _get_or_create_conversation(session, customer)
+        conv_id = conv.id
+
     cursor: int | None = None
     if last_event_id is not None and last_event_id.isdigit():
         cursor = int(last_event_id)
 
     return StreamingResponse(
         sse_broadcaster.stream_events(
-            conversation_id=conv.id,
+            conversation_id=conv_id,
             last_event_id=cursor,
             session_factory=AsyncSessionLocal,
         ),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
     )

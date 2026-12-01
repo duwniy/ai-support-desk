@@ -1,12 +1,13 @@
 from typing import Any, Literal, TypedDict
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class TriageResult(BaseModel):
     """Structured classification output from the triage node."""
 
     intent: Literal[
+        "greeting",
         "policy_qa",
         "order_lookup",
         "combined",
@@ -16,6 +17,17 @@ class TriageResult(BaseModel):
     ]
     filters: dict[str, str] = Field(default_factory=dict)
     order_id: str | None = None
+
+    @field_validator("filters", mode="before")
+    @classmethod
+    def _coerce_filters(cls, value: Any) -> dict[str, str]:
+        if not isinstance(value, dict):
+            return {}
+        return {
+            str(k): str(v).strip()
+            for k, v in value.items()
+            if v is not None and str(v).strip()
+        }
 
 
 class AgentState(TypedDict, total=False):

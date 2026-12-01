@@ -4,6 +4,7 @@ import { CustomerInfo } from '../types/chat';
 interface HostAuthState {
   token: string | null;
   customer: CustomerInfo | null;
+  authResolved: boolean;
   authError: string | null;
   requestRefresh: () => Promise<string | null>;
 }
@@ -11,6 +12,7 @@ interface HostAuthState {
 export function useHostAuth(): HostAuthState {
   const [token, setToken] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerInfo | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const pendingResolversRef = useRef<Array<(tok: string | null) => void>>([]);
 
@@ -22,11 +24,12 @@ export function useHostAuth(): HostAuthState {
       if (!event.data || typeof event.data !== 'object') return;
 
       if (event.data.type === 'HOST_AUTH_TOKEN') {
-        const nextToken = typeof event.data.token === 'string' ? event.data.token : null;
+        const nextToken = typeof event.data.token === 'string' && event.data.token ? event.data.token : null;
         const nextCustomer = event.data.customer ?? null;
         setToken(nextToken);
         setCustomer(nextCustomer);
-        setAuthError(nextToken ? null : 'Missing authentication token');
+        setAuthResolved(true);
+        setAuthError(null);
 
         const resolvers = pendingResolversRef.current.splice(0);
         resolvers.forEach((resolve) => resolve(nextToken));
@@ -46,9 +49,8 @@ export function useHostAuth(): HostAuthState {
       const timeoutId = window.setTimeout(() => {
         const idx = pendingResolversRef.current.indexOf(resolve);
         if (idx !== -1) pendingResolversRef.current.splice(idx, 1);
-        setAuthError('Authentication refresh timed out');
         resolve(null);
-      }, 5000);
+      }, 4000);
 
       pendingResolversRef.current.push((tok) => {
         window.clearTimeout(timeoutId);
@@ -59,5 +61,5 @@ export function useHostAuth(): HostAuthState {
     });
   }, []);
 
-  return { token, customer, authError, requestRefresh };
+  return { token, customer, authResolved, authError, requestRefresh };
 }

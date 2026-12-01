@@ -100,13 +100,13 @@ export function VoiceRecorder({ disabled, onSendVoice }: VoiceRecorderProps) {
 
   if (isRecording) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
-        <span className="font-mono">{formattedTime}</span>
+      <div className="flex h-10 items-center gap-1.5 rounded-[12px] border border-[#E6E0FF] bg-[#F3F0FF] px-2.5 text-[12px] text-[#5536D9]">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+        <span className="font-mono font-medium">{formattedTime}</span>
         <button
           type="button"
           onClick={cancelRecording}
-          className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-red-100"
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-[#737373] transition hover:bg-white hover:text-[#171717]"
           title="Cancel recording"
         >
           <Square className="h-3.5 w-3.5" />
@@ -114,7 +114,7 @@ export function VoiceRecorder({ disabled, onSendVoice }: VoiceRecorderProps) {
         <button
           type="button"
           onClick={stopAndSend}
-          className="rounded bg-blue-600 px-2 py-0.5 text-white hover:bg-blue-700"
+          className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#6240F5] text-white transition hover:bg-[#5536D9]"
           title="Send voice note"
         >
           <Send className="h-3.5 w-3.5" />
@@ -130,12 +130,13 @@ export function VoiceRecorder({ disabled, onSendVoice }: VoiceRecorderProps) {
         onClick={startRecording}
         disabled={disabled}
         title={micError || 'Record voice message'}
-        className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+        aria-label="Record voice message"
+        className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-[#EAEAEA] bg-white text-[#737373] transition hover:bg-[#F5F5F7] hover:text-[#171717] disabled:cursor-not-allowed disabled:opacity-45"
       >
         <Mic className="h-4 w-4" />
       </button>
       {micError && (
-        <span className="absolute bottom-10 right-0 whitespace-nowrap rounded bg-slate-800 px-2 py-1 text-[10px] text-white">
+        <span className="absolute bottom-12 right-0 whitespace-nowrap rounded-lg bg-[#171717] px-2.5 py-1 text-[11px] text-white shadow-md">
           {micError}
         </span>
       )}

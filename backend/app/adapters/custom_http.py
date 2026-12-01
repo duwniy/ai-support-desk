@@ -65,7 +65,14 @@ class HttpCustomAIProvider(AIProvider):
             )
             response.raise_for_status()
             data = response.json()
-        content = data["choices"][0]["message"]["content"]
+        content = data["choices"][0]["message"]["content"].strip()
+        if content.startswith("```"):
+            lines = content.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            content = "\n".join(lines).strip()
         return response_schema.model_validate_json(content)
 
     async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
@@ -77,6 +84,7 @@ class HttpCustomAIProvider(AIProvider):
                 json={
                     "model": settings.LLM_MODEL,
                     "messages": messages,
+                    "temperature": 0.2,
                     "stream": True,
                 },
             ) as response:

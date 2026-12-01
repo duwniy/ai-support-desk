@@ -21,19 +21,23 @@ export function CitationPills({ citations }: CitationPillsProps) {
               key={`${cit.doc_slug}-${idx}`}
               type="button"
               onClick={() => setExpandedIndex(isExpanded ? null : idx)}
-              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-[10px] border border-[#E6E0FF] bg-[#F3F0FF] px-2.5 py-1 text-left text-[12px] font-medium leading-snug text-[#5536D9] transition hover:bg-[#EAE4FF]"
             >
-              <BookOpen className="h-3 w-3" />
-              <span>
+              <BookOpen className="h-3 w-3 shrink-0 text-[#6240F5]" />
+              <span className="break-words">
                 {cit.title} — {cit.section}
               </span>
-              {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              {isExpanded ? (
+                <ChevronUp className="h-3 w-3 shrink-0 opacity-75" />
+              ) : (
+                <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+              )}
             </button>
           );
         })}
       </div>
       {expandedIndex !== null && citations[expandedIndex] && (
-        <div className="rounded-lg border border-blue-100 bg-slate-50 p-2 text-[11px] leading-relaxed text-slate-600">
+        <div className="rounded-[10px] border border-[#EAEAEA] bg-[#FAFAFB] px-3 py-2 text-[12px] leading-relaxed text-[#52525B]">
           {citations[expandedIndex].snippet}
         </div>
       )}

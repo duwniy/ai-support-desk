@@ -77,6 +77,13 @@ class MockAIProvider(AIProvider):
                 intent = "combined"
             else:
                 intent = "order_lookup"
+        elif re.search(
+            r"\b(hello|hi|hey|salom|привет|здравствуйте)\b", last_user
+        ) or any(
+            kw in last_user
+            for kw in ("siz kimsiz", "who are you", "what can you do", "кто ты")
+        ):
+            intent = "greeting"
         elif any(
             kw in last_user
             for kw in ("shipping", "return", "refund", "warranty", "billing", "subscription", "troubleshoot", "policy")
@@ -96,12 +103,26 @@ class MockAIProvider(AIProvider):
         return response_schema.model_validate(payload)
 
     async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
-        reply = (
-            "Based on our store policies and your account details, here is the information you requested. "
-            "Standard shipping takes 3-5 business days, and eligible items may be returned within 30 days of delivery."
-        )
-        for word in reply.split(" "):
-            yield word + " "
+        all_text = "\n".join(m.get("content", "") for m in messages)
+        if "Refusal reason:" in all_text or "Politely refuse the request" in all_text:
+            reply = (
+                "I'm sorry, I can't handle that request directly. "
+                f"Please reach out to our human support team at {settings.SUPPORT_CONTACT_EMAIL} "
+                f"or {settings.SUPPORT_CONTACT_PHONE} and they'll be happy to help."
+            )
+        elif "Customer greeted you" in all_text:
+            reply = (
+                "Hi! I'm Farangiz, your customer support specialist. "
+                "I can help with our store policies (shipping, returns, warranty, billing) and checking your order status."
+            )
+        else:
+            reply = (
+                "Standard shipping takes 3-5 business days, and eligible items may be returned within 30 days of delivery. "
+                "[Returns & Refunds Policy]"
+            )
+        words = reply.split(" ")
+        for idx, word in enumerate(words):
+            yield word if idx == len(words) - 1 else word + " "
             await asyncio.sleep(0.005)
 
     async def transcribe(self, audio_bytes: bytes, filename: str) -> str:

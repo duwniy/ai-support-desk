@@ -129,6 +129,8 @@ async def test_sse_last_event_id_replay_and_heartbeat():
         heartbeat_seconds=0.05,
     )
 
+    connected = await anext(gen)
+    assert connected == ": connected\n\n"
     frame1 = await anext(gen)
     frame2 = await anext(gen)
     assert "id: 2\nevent: token\n" in frame1
@@ -144,3 +146,66 @@ async def test_sse_last_event_id_replay_and_heartbeat():
     heartbeat = await anext(gen)
     assert heartbeat == ": heartbeat\n\n"
     await gen.aclose()
+
+
+async def test_history_returns_latest_messages_when_exceeding_limit():
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import Message
+    from app.routes.client import HISTORY_LIMIT
+
+    conv_id = uuid.uuid4()
+    conv = Conversation(id=conv_id, customer_id="cust_101", customer_name="Alice Mercer", status="active")
+    base_time = datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc)
+    all_messages = [
+        Message(
+            id=uuid.uuid4(),
+            conversation_id=conv_id,
+            client_message_id=uuid.uuid4(),
+            role="user" if i % 2 == 0 else "assistant",
+            input_mode="text",
+            content=f"msg-{i}",
+            citations=[],
+            created_at=base_time + timedelta(seconds=i),
+        )
+        for i in range(HISTORY_LIMIT + 5)
+    ]
+
+    captured_sql: list[str] = []
+
+    class FakeSession:
+        async def commit(self):
+            pass
+
+        async def execute(self, stmt):
+            sql_str = str(stmt)
+            if "INSERT INTO conversations" in sql_str:
+                return _FakeResult(scalar=conv_id)
+            if "FROM conversations" in sql_str:
+                return _FakeResult(scalar=conv)
+            if "FROM messages" in sql_str:
+                captured_sql.append(sql_str)
+                # Simulate ORDER BY created_at DESC, id DESC LIMIT HISTORY_LIMIT
+                desc_slice = list(reversed(all_messages))[:HISTORY_LIMIT]
+                return _FakeResult(scalars_list=desc_slice)
+            return _FakeResult()
+
+    async def override_get_db():
+        yield FakeSession()
+
+    app.dependency_overrides[get_db] = override_get_db
+    token = create_widget_jwt("cust_101", "Alice Mercer")
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/client/history", headers={"Authorization": f"Bearer {token}"})
+            assert resp.status_code == 200
+            msgs = resp.json()["messages"]
+            assert len(msgs) == HISTORY_LIMIT
+            assert "messages.created_at DESC" in captured_sql[0]
+            assert "messages.id DESC" in captured_sql[0]
+            # Returned chronologically (oldest of latest window -> newest)
+            assert msgs[0]["content"] == "msg-5"
+            assert msgs[-1]["content"] == f"msg-{HISTORY_LIMIT + 4}"
+    finally:
+        app.dependency_overrides.clear()

@@ -10,28 +10,30 @@
   container.style.bottom = '20px';
   container.style.right = '20px';
   container.style.zIndex = '9999';
-  container.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+  container.style.fontFamily =
+    'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
   var panel = document.createElement('div');
   panel.style.display = 'none';
-  panel.style.width = '390px';
-  panel.style.maxWidth = 'calc(100vw - 32px)';
-  panel.style.height = '600px';
-  panel.style.maxHeight = 'calc(100vh - 100px)';
+  panel.style.width = '416px';
+  panel.style.maxWidth = 'calc(100vw - 24px)';
+  panel.style.height = '660px';
+  panel.style.maxHeight = 'calc(100vh - 104px)';
   panel.style.marginBottom = '12px';
-  panel.style.borderRadius = '16px';
+  panel.style.borderRadius = '20px';
   panel.style.overflow = 'hidden';
-  panel.style.boxShadow = '0 20px 40px rgba(15, 23, 42, 0.22)';
-  panel.style.border = '1px solid #e2e8f0';
-  panel.style.background = '#ffffff';
+  panel.style.boxShadow = '0 12px 36px rgba(17, 24, 39, 0.12), 0 2px 8px rgba(17, 24, 39, 0.04)';
+  panel.style.border = '1px solid #EAEAEA';
+  panel.style.background = '#FFFFFF';
 
   var iframe = document.createElement('iframe');
-  iframe.src = '/widget/index.html';
-  iframe.title = 'AI Customer Support';
+  iframe.src = '/widget/index.html?v=' + Date.now();
+  iframe.title = 'Chatix Support';
   iframe.allow = 'microphone';
   iframe.style.width = '100%';
   iframe.style.height = '100%';
   iframe.style.border = 'none';
+  iframe.style.display = 'block';
   panel.appendChild(iframe);
 
   var button = document.createElement('button');
@@ -41,16 +43,28 @@
   button.style.height = '56px';
   button.style.borderRadius = '9999px';
   button.style.border = 'none';
-  button.style.background = '#2563eb';
-  button.style.color = '#ffffff';
+  button.style.background = '#6240F5';
+  button.style.color = '#FFFFFF';
   button.style.cursor = 'pointer';
-  button.style.boxShadow = '0 10px 25px rgba(37, 99, 235, 0.35)';
+  button.style.boxShadow = '0 8px 22px rgba(98, 64, 245, 0.34)';
   button.style.display = 'flex';
   button.style.alignItems = 'center';
   button.style.justifyContent = 'center';
   button.style.marginLeft = 'auto';
+  button.style.transition = 'transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease';
   button.innerHTML =
     '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+
+  button.addEventListener('mouseenter', function () {
+    button.style.background = '#5536D9';
+    button.style.transform = 'scale(1.05)';
+    button.style.boxShadow = '0 10px 26px rgba(98, 64, 245, 0.42)';
+  });
+  button.addEventListener('mouseleave', function () {
+    button.style.background = '#6240F5';
+    button.style.transform = 'scale(1)';
+    button.style.boxShadow = '0 8px 22px rgba(98, 64, 245, 0.34)';
+  });
 
   container.appendChild(panel);
   container.appendChild(button);
@@ -67,21 +81,29 @@
 
   async function sendHostToken() {
     if (!iframe.contentWindow) return;
-    if (typeof window.__HOST_GET_SUPPORT_TOKEN__ !== 'function') return;
+    if (typeof window.__HOST_GET_SUPPORT_TOKEN__ !== 'function') {
+      iframe.contentWindow.postMessage(
+        { type: 'HOST_AUTH_TOKEN', token: null, customer: null },
+        expectedOrigin
+      );
+      return;
+    }
     try {
       var auth = await window.__HOST_GET_SUPPORT_TOKEN__();
-      if (auth && auth.token) {
-        iframe.contentWindow.postMessage(
-          {
-            type: 'HOST_AUTH_TOKEN',
-            token: auth.token,
-            customer: auth.customer || null,
-          },
-          expectedOrigin
-        );
-      }
+      iframe.contentWindow.postMessage(
+        {
+          type: 'HOST_AUTH_TOKEN',
+          token: auth && auth.token ? auth.token : null,
+          customer: auth && auth.customer ? auth.customer : null,
+        },
+        expectedOrigin
+      );
     } catch (err) {
       console.error('SupportWidget failed to fetch host token:', err);
+      iframe.contentWindow.postMessage(
+        { type: 'HOST_AUTH_TOKEN', token: null, customer: null },
+        expectedOrigin
+      );
     }
   }
 
@@ -92,6 +114,8 @@
       sendHostToken();
     } else if (event.data.type === 'WIDGET_CLOSE') {
       setOpen(false);
+    } else if (event.data.type === 'WIDGET_OPEN_LOGIN') {
+      window.dispatchEvent(new CustomEvent('support-widget:open-login'));
     }
   });
 

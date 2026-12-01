@@ -99,6 +99,9 @@ class SSEBroadcaster:
         queue = self.subscribe(conversation_id)
         last_sent_id = last_event_id or 0
         try:
+            # Flush SSE response headers immediately so fetch() resolves without waiting for first event/heartbeat
+            yield ": connected\n\n"
+
             if last_sent_id > 0:
                 async with session_factory() as session:
                     stmt = (

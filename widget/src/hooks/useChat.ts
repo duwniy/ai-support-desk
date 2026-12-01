@@ -13,12 +13,14 @@ import {
 
 interface UseChatOptions {
   token: string | null;
+  authResolved: boolean;
   requestRefresh: () => Promise<string | null>;
 }
 
-export function useChat({ token, requestRefresh }: UseChatOptions) {
+export function useChat({ token, authResolved, requestRefresh }: UseChatOptions) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isAuthLocked, setIsAuthLocked] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [statusLabel, setStatusLabel] = useState<string | null>(null);
   const [sseStatus, setSseStatus] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('disconnected');
@@ -26,6 +28,11 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
 
   const tokenRef = useRef<string | null>(token);
   tokenRef.current = token;
+
+  const messagesRef = useRef<ChatMessage[]>(messages);
+  messagesRef.current = messages;
+
+  const sendingRef = useRef(false);
 
   const api = useMemo(
     () => new ApiClient(() => tokenRef.current, requestRefresh),
@@ -71,16 +78,52 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
 
     if (frame.event === 'citations' && messageId) {
       const citations = Array.isArray(payload.citations) ? (payload.citations as CitationItem[]) : [];
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, citations } : m)));
+      setMessages((prev) => {
+        if (!prev.some((m) => m.id === messageId)) {
+          return [
+            ...prev,
+            {
+              id: messageId,
+              client_message_id: messageId,
+              role: 'assistant',
+              input_mode: 'text',
+              content: '',
+              voice_audio_url: null,
+              tts_audio_url: null,
+              citations,
+              outcome: null,
+              created_at: new Date().toISOString(),
+            },
+          ];
+        }
+        return prev.map((m) => (m.id === messageId ? { ...m, citations } : m));
+      });
       return;
     }
 
     if (frame.event === 'message_done' && messageId) {
       const content = typeof payload.content === 'string' ? payload.content : '';
       const outcome = (payload.outcome as MessageOutcome) ?? 'answered';
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, content, outcome } : m))
-      );
+      setMessages((prev) => {
+        if (!prev.some((m) => m.id === messageId)) {
+          return [
+            ...prev,
+            {
+              id: messageId,
+              client_message_id: messageId,
+              role: 'assistant',
+              input_mode: 'text',
+              content,
+              voice_audio_url: null,
+              tts_audio_url: null,
+              citations: [],
+              outcome,
+              created_at: new Date().toISOString(),
+            },
+          ];
+        }
+        return prev.map((m) => (m.id === messageId ? { ...m, content, outcome } : m));
+      });
       setStatusLabel(null);
       setIsStreaming(false);
       return;
@@ -88,9 +131,26 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
 
     if (frame.event === 'error' && messageId) {
       const detail = typeof payload.detail === 'string' ? payload.detail : 'An error occurred';
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, content: detail, outcome: 'error' } : m))
-      );
+      setMessages((prev) => {
+        if (!prev.some((m) => m.id === messageId)) {
+          return [
+            ...prev,
+            {
+              id: messageId,
+              client_message_id: messageId,
+              role: 'assistant',
+              input_mode: 'text',
+              content: detail,
+              voice_audio_url: null,
+              tts_audio_url: null,
+              citations: [],
+              outcome: 'error',
+              created_at: new Date().toISOString(),
+            },
+          ];
+        }
+        return prev.map((m) => (m.id === messageId ? { ...m, content: detail, outcome: 'error' } : m));
+      });
       setStatusLabel(null);
       setIsStreaming(false);
     }
@@ -102,7 +162,7 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
     setIsStreaming(false);
     setError(null);
 
-    if (!token) {
+    if (!authResolved) {
       setSseStatus('disconnected');
       return;
     }
@@ -112,27 +172,44 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
     async function init() {
       setIsLoadingHistory(true);
       try {
-        const res = await api.fetchWithAuth('/api/client/history', {
-          signal: abortController.signal,
-        });
+        // Real server-backed auth check: in Guest mode (token === null),
+        // GET /api/client/history is called without Bearer token and FastAPI returns 401.
+        const res = token
+          ? await api.fetchWithAuth('/api/client/history', {
+              signal: abortController.signal,
+            })
+          : await fetch('/api/client/history', {
+              signal: abortController.signal,
+            });
+
+        if (res.status === 401) {
+          if (!abortController.signal.aborted) {
+            setIsAuthLocked(true);
+            setSseStatus('disconnected');
+          }
+          return;
+        }
+
         if (!res.ok) {
           throw new Error(`History request failed (${res.status})`);
         }
         const data: HistoryResponse = await res.json();
         if (!abortController.signal.aborted) {
+          setIsAuthLocked(false);
           setMessages(data.messages);
         }
       } catch (err) {
         if (!abortController.signal.aborted) {
           setError(err instanceof Error ? err.message : 'Failed to load chat history');
         }
+        return;
       } finally {
         if (!abortController.signal.aborted) {
           setIsLoadingHistory(false);
         }
       }
 
-      if (!abortController.signal.aborted) {
+      if (!abortController.signal.aborted && tokenRef.current) {
         startSSEStream({
           url: '/api/client/stream',
           getToken: () => tokenRef.current,
@@ -147,40 +224,30 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
     return () => {
       abortController.abort();
     };
-  }, [token, api, handleSSEFrame]);
+  }, [token, authResolved, api, handleSSEFrame]);
 
-  const sendTextMessage = useCallback(
-    async (text: string) => {
-      const trimmed = text.trim();
-      if (!trimmed || isStreaming || !tokenRef.current) return;
-
-      const clientMessageId = crypto.randomUUID();
-      const optimisticUserId = `temp-${clientMessageId}`;
-
+  const dispatchTextMessage = useCallback(
+    async (clientMessageId: string, text: string) => {
+      if (sendingRef.current || !tokenRef.current) return;
+      sendingRef.current = true;
       setError(null);
       setIsStreaming(true);
       setStatusLabel('Sending...');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: optimisticUserId,
-          client_message_id: clientMessageId,
-          role: 'user',
-          input_mode: 'text',
-          content: trimmed,
-          voice_audio_url: null,
-          tts_audio_url: null,
-          citations: [],
-          outcome: null,
-          created_at: new Date().toISOString(),
-        },
-      ]);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.client_message_id === clientMessageId ? { ...m, deliveryStatus: 'sending' } : m
+        )
+      );
+
+      const timeoutController = new AbortController();
+      const timeoutId = window.setTimeout(() => timeoutController.abort(), 12000);
 
       try {
         const res = await api.fetchWithAuth('/api/client/messages', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ client_message_id: clientMessageId, text: trimmed }),
+          body: JSON.stringify({ client_message_id: clientMessageId, text }),
+          signal: timeoutController.signal,
         });
 
         if (!res.ok) {
@@ -190,7 +257,9 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
         const data: SendMessageResponse = await res.json();
         setMessages((prev) => {
           const updated = prev.map((m) =>
-            m.id === optimisticUserId ? { ...m, id: data.user_message_id } : m
+            m.client_message_id === clientMessageId
+              ? { ...m, id: data.user_message_id, deliveryStatus: 'sent' as const }
+              : m
           );
           if (!updated.some((m) => m.id === data.assistant_message_id)) {
             updated.push({
@@ -208,14 +277,81 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
           }
           return updated;
         });
-      } catch (err) {
+      } catch {
         setIsStreaming(false);
         setStatusLabel(null);
-        setError(err instanceof Error ? err.message : 'Failed to send message');
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.client_message_id === clientMessageId ? { ...m, deliveryStatus: 'failed' } : m
+          )
+        );
+      } finally {
+        window.clearTimeout(timeoutId);
+        sendingRef.current = false;
       }
     },
-    [api, isStreaming]
+    [api]
   );
+
+  const sendTextMessage = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || isStreaming || sendingRef.current || !tokenRef.current) return;
+
+      const clientMessageId = crypto.randomUUID();
+      const optimisticUserId = `temp-${clientMessageId}`;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: optimisticUserId,
+          client_message_id: clientMessageId,
+          role: 'user',
+          input_mode: 'text',
+          content: trimmed,
+          voice_audio_url: null,
+          tts_audio_url: null,
+          citations: [],
+          outcome: null,
+          created_at: new Date().toISOString(),
+          deliveryStatus: 'sending',
+        },
+      ]);
+
+      await dispatchTextMessage(clientMessageId, trimmed);
+    },
+    [dispatchTextMessage, isStreaming]
+  );
+
+  const retryMessage = useCallback(
+    async (clientMessageId: string) => {
+      if (sendingRef.current || !tokenRef.current) return;
+      const target = messagesRef.current.find(
+        (m) => m.client_message_id === clientMessageId && m.deliveryStatus === 'failed'
+      );
+      if (!target) return;
+      await dispatchTextMessage(target.client_message_id, target.content);
+    },
+    [dispatchTextMessage]
+  );
+
+  useEffect(() => {
+    const handleOnline = async () => {
+      if (!tokenRef.current) return;
+      const failed = messagesRef.current.filter(
+        (m) => m.role === 'user' && m.deliveryStatus === 'failed'
+      );
+      for (const msg of failed) {
+        if (!tokenRef.current) break;
+        await dispatchTextMessage(msg.client_message_id, msg.content);
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [dispatchTextMessage]);
 
   const sendVoiceMessage = useCallback(
     async (blob: Blob) => {
@@ -328,11 +464,13 @@ export function useChat({ token, requestRefresh }: UseChatOptions) {
   return {
     messages,
     isLoadingHistory,
+    isAuthLocked,
     isStreaming,
     statusLabel,
     sseStatus,
     error,
     sendTextMessage,
+    retryMessage,
     sendVoiceMessage,
     fetchAuthenticatedBlobUrl,
     requestTtsAudio,
